@@ -6,6 +6,7 @@
 #include "matcher.h"
 #include "tags.h"
 #include <regex.h>
+#include <stdint.h>
 #include <string.h>
 #include <stdlib.h>
 
@@ -57,8 +58,12 @@ typedef struct {
     const mm_match_t *ev;
     size_t            n_ev;
     size_t            ph_len;
+    const char       *input;
+    size_t            in_len;
     char             *working;
     size_t            work_len;
+    cut_t             cut;
+    size_t            used;
     custom_hit_t     *hits;
     size_t            n_hits, hits_cap;
     char             *arena;
@@ -92,9 +97,9 @@ static custom_hit_t *push_hit(scan_customs_t *s) {
     return &s->hits[s->n_hits++];
 }
 
-/* Record every match of custom pattern i in the working buffer, one
- * NUL-delimited segment at a time as in replace_all_matches. Returns 0 on
- * allocation failure. */
+/* Record every match of custom pattern i that starts before the cut in the
+ * working buffer, one NUL-delimited segment at a time as in
+ * replace_all_matches. Returns 0 on allocation failure. */
 static int collect_custom_hits(scan_customs_t *s, int i) {
     const custom_pattern_t *cp = &custom_patterns[i];
     const char *seg = s->working;
@@ -114,6 +119,9 @@ static int collect_custom_hits(scan_customs_t *s, int i) {
                 if (m[3].rm_so >= 0 && m[3].rm_eo > m[3].rm_so) ceo = m[3].rm_so;
             }
 
+            size_t wpos = (size_t)(cur_ptr - s->working) + (size_t)cso;
+            if (wpos >= s->cut.in) return 1;
+
             if (!have_name) {
                 if (!arena_append(s, cp->name, strlen(cp->name) + 1, &name_off)) return 0;
                 have_name = 1;
@@ -123,8 +131,7 @@ static int collect_custom_hits(scan_customs_t *s, int i) {
             hit->tag       = cp->tag;
             hit->name_off  = name_off;
             hit->value_len = (size_t)(ceo - cso);
-            hit->start     = working_to_orig((long)(cur_ptr - s->working) + (long)cso,
-                                             s->ev, s->n_ev, s->ph_len);
+            hit->start     = working_to_orig((long)wpos, s->ev, s->n_ev, s->ph_len);
             if (!arena_append(s, cur_ptr + cso, hit->value_len, &hit->value_off)) return 0;
 
             if (feo == fso) { if (*cur_ptr) cur_ptr++; else break; }
@@ -146,16 +153,27 @@ static VALUE scan_customs_locked(VALUE p) {
         if (bit >= s->n_bits || !s->bits[bit]) continue;
         if (!collect_custom_hits(s, i)) { s->oom = 1; break; }
 
+        size_t cut_before = s->cut.in;
         char *next = replace_all_matches(&custom_patterns[i].compiled, s->working, s->work_len,
-                                         custom_patterns[i].boundary, &ph_plain, &s->work_len);
+                                         custom_patterns[i].boundary, &ph_plain, &s->cut,
+                                         &s->work_len);
         free(s->working);
-        s->working = next;
+        s->working = NULL;
         if (!next) { s->oom = 1; break; }
+        /* As in redact: past the cut the buffer is still the original bytes. */
+        s->used += s->cut.in - cut_before;
+        s->cut.in = s->cut.out;
+        s->working = restore_window_tail(next, s->cut.out, s->input, s->in_len,
+                                         s->used, &s->work_len);
+        if (!s->working) { s->oom = 1; break; }
     }
     return Qnil;
 }
 
-VALUE rb_data_redactor_scan(VALUE self, VALUE rb_text, VALUE rb_enable_bits) {
+/* Scan `rb_text`, reporting and applying only matches that start before
+ * `limit` (in_len for the whole text). Writes the input bytes the result covers
+ * to *used_p. */
+static VALUE scan_up_to(VALUE rb_text, VALUE rb_enable_bits, size_t limit, size_t *used_p) {
     Check_Type(rb_text,        T_STRING);
     Check_Type(rb_enable_bits, T_ARRAY);
 
@@ -166,6 +184,7 @@ VALUE rb_data_redactor_scan(VALUE self, VALUE rb_text, VALUE rb_enable_bits) {
 
     const char *input  = RSTRING_PTR(rb_text);
     size_t      in_len = (size_t)RSTRING_LEN(rb_text);
+    if (limit > in_len) limit = in_len;
 
     /* ------------------------------------------------------------------ */
     /* Stage 1: built-ins through v19 (original-frame coords, no rewrite  */
@@ -185,6 +204,7 @@ VALUE rb_data_redactor_scan(VALUE self, VALUE rb_text, VALUE rb_enable_bits) {
         cap *= 2;
     }
     n_ev = mm_resolve(ev, n_ev);
+    while (n_ev > 0 && ev[n_ev - 1].start >= limit) n_ev--;
 
     /* Collect built-in match hashes. */
     VALUE matches_arr = rb_ary_new();
@@ -218,7 +238,10 @@ VALUE rb_data_redactor_scan(VALUE self, VALUE rb_text, VALUE rb_enable_bits) {
         out_len += ph_len;
         cur = s + l;
     }
-    if (cur < in_len) { memcpy(working + out_len, input + cur, in_len - cur); out_len += in_len - cur; }
+    size_t used = cur > limit ? cur : limit;
+    if (used > cur) { memcpy(working + out_len, input + cur, used - cur); out_len += used - cur; }
+    cut_t cut = { out_len, 0 };
+    if (used < in_len) { memcpy(working + out_len, input + used, in_len - used); out_len += in_len - used; }
     working[out_len] = '\0';
     size_t work_len = out_len;
 
@@ -226,13 +249,13 @@ VALUE rb_data_redactor_scan(VALUE self, VALUE rb_text, VALUE rb_enable_bits) {
     /* Stage 2: custom patterns via glibc on the rewritten buffer.         */
     /* Original coords recovered via working_to_orig() using ev[].         */
     /* ------------------------------------------------------------------ */
-    scan_customs_t pass = { bits, n_bits, ev, n_ev, ph_len, working, work_len,
-                            NULL, 0, 0, NULL, 0, 0, 0 };
+    scan_customs_t pass = { bits, n_bits, ev, n_ev, ph_len, input, in_len, working, work_len,
+                            cut, used, NULL, 0, 0, NULL, 0, 0, 0 };
     custom_patterns_with_lock(scan_customs_locked, (VALUE)&pass);
     ALLOCV_END(bits_store);
     free(ev);
     working  = pass.working;
-    work_len = pass.work_len;
+    *used_p  = pass.used;
     if (pass.oom) {
         free(working);
         free(pass.hits);
@@ -257,11 +280,23 @@ VALUE rb_data_redactor_scan(VALUE self, VALUE rb_text, VALUE rb_enable_bits) {
     free(pass.arena);
 
     VALUE result      = rb_hash_new();
-    VALUE rb_redacted = rb_str_new(working, (long)work_len);
+    VALUE rb_redacted = rb_str_new(working, (long)pass.cut.in);
     free(working);
     rb_funcall(rb_redacted, rb_intern("force_encoding"), 1,
                rb_funcall(rb_text, rb_intern("encoding"), 0));
     rb_hash_aset(result, ID2SYM(rb_intern("redacted")), rb_redacted);
     rb_hash_aset(result, ID2SYM(rb_intern("matches")),  matches_arr);
     return result;
+}
+
+VALUE rb_data_redactor_scan(VALUE self, VALUE rb_text, VALUE rb_enable_bits) {
+    size_t used;
+    return scan_up_to(rb_text, rb_enable_bits, SIZE_MAX, &used);
+}
+
+VALUE rb_data_redactor_scan_window(VALUE self, VALUE rb_text, VALUE rb_enable_bits,
+                                   VALUE rb_limit) {
+    size_t used;
+    VALUE result = scan_up_to(rb_text, rb_enable_bits, NUM2SIZET(rb_limit), &used);
+    return rb_assoc_new(result, SIZET2NUM(used));
 }

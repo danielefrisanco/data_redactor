@@ -32,6 +32,119 @@ RSpec.describe DataRedactor do
     end
   end
 
+  # Each window is scanned whole, but only matches starting before its commit
+  # limit (CHUNK_OVERLAP bytes before its end, or just after a nearby
+  # whitespace byte) are applied; the next window starts where those end. Before
+  # 0.18.1 the input was cut into disjoint chunks, and a token cut by a chunk end
+  # came out in the clear.
+  describe "window boundaries" do
+    let(:cs)  { DataRedactor::CHUNK_SIZE }
+    let(:ov)  { DataRedactor::CHUNK_OVERLAP }
+    let(:key) { "AKIAIOSFODNN7EXAMPLE" }
+
+    it "redacts the AWS key a hard mid-line cut used to split (AKIAIO | SFODNN7EXAMPLE)" do
+      text = plant_tokens([cs - 6], total: cs + 100) { key }
+      expect(text.byteslice(cs - 6, 6)).to eq("AKIAIO")
+      expect(DataRedactor.redact(text)).not_to include("SFODNN7EXAMPLE")
+    end
+
+    it "redacts a value whose key ended the previous newline-aligned chunk (password:\\n | hunter2secret)" do
+      text = plant_tokens([cs - 12], total: cs + 100) { "x\npassword:\n   hunter2secret\ntai" }
+      expect(text.byteslice(0, cs)).to end_with("x\npassword:\n")
+      out = DataRedactor.redact(text)
+      expect(out).not_to include("hunter2secret")
+      expect(out).to eq(whole_text_redact(text))
+    end
+
+    it "leaves no secret at any boundary of a 5-window single-line input, the last one included" do
+      cuts = (1..4).map { |i| i * cs }
+      text = plant_tokens(cuts.map { |c| c - 10 }, total: 4 * cs + 100) { key }
+      expect(DataRedactor.redact(text)).not_to include(key[10..])
+      matches = DataRedactor.scan(text)[:matches]
+      expect(matches.map { |m| [m[:name], m[:start]] }).to eq(cuts.map { |c| ["aws_access_key_id", c - 10] })
+    end
+
+    it "leaves no secret at any boundary of a 5-window newline-aligned input" do
+      cuts = (1..4).map { |i| i * cs }
+      text = plant_tokens(cuts.map { |c| c - 10 }, total: 4 * cs + 100) { |i| "password:\n   hunter2secret#{i}\n" }
+      out = DataRedactor.redact(text)
+      expect(out).not_to match(/hunter2secret\d/)
+      expect(out).to eq(whole_text_redact(text))
+    end
+
+    # Every split of a 20-byte key across the window end (old chunk cut) and
+    # across the commit limit, from wholly left of it to wholly right of it.
+    {
+      "window end"   => ->(cs, _ov) { cs },
+      "commit limit" => ->(cs, ov) { cs - ov },
+    }.each do |label, boundary|
+      it "matches the whole-text result for every split of a key across the #{label}" do
+        at = boundary.call(cs, ov)
+        (0..20).each do |left|
+          text = plant_tokens([at - left], total: 2 * cs + 100, spaces: false) { key }
+          expect(DataRedactor.redact(text)).to eq(whole_text_redact(text)), "#{left} key bytes left of the #{label}"
+          expect(DataRedactor.scan(text)[:matches]).to eq(whole_text_scan(text)[:matches])
+        end
+      end
+    end
+
+    it "grows the window for a match longer than the overlap that runs past the window end" do
+      signature = "x-" * 1_500
+      url = "https://b.s3.amazonaws.com/k?X-Amz-Signature=#{signature}"
+      text = plant_tokens([cs - ov - 100], total: 2 * cs + 100, spaces: false) { "#{url} " }
+      expect(cs - ov - 100 + url.bytesize).to be > cs
+      out = DataRedactor.redact(text)
+      expect(out).not_to include("x-x-")
+      expect(out).to eq(whole_text_redact(text))
+      matches = DataRedactor.scan(text)[:matches]
+      expect(matches.map { |m| [m[:name], m[:length]] }).to eq([["aws_s3_presigned_url", url.bytesize]])
+    end
+
+    it "reports dense adjacent matches across every boundary once each" do
+      text = "a@b.co " * 30_000 # ~205 KB, 4 windows
+      result = DataRedactor.scan(text)
+      starts = result[:matches].map { |m| m[:start] }
+      expect(starts).to eq((0...30_000).map { |i| i * 7 })
+      expect(result[:redacted]).to eq("[REDACTED] " * 30_000)
+    end
+
+    # A 40-char aws_secret_access_key containing a 20-char aws_access_key_id,
+    # and a 16-digit card containing 11-digit national-ID slices: the overlap
+    # must keep only the longest, once.
+    {
+      "aws key inside an aws secret" => "AKIAIOSFODNN7EXAMPLE" + "B" * 20,
+      "national IDs inside a card"   => "4111111111111111",
+    }.each do |label, token|
+      it "reports a nested match (#{label}) once wherever it sits relative to a boundary" do
+        [cs - ov, cs].each do |at|
+          (0..token.bytesize).step(4) do |left|
+            text = plant_tokens([at - left], total: 2 * cs + 100) { " #{token} " }
+            expect(DataRedactor.scan(text)[:matches]).to eq(whole_text_scan(text)[:matches]),
+              "#{label}, #{left} bytes left of #{at}"
+          end
+        end
+      end
+    end
+
+    context "with a custom pattern" do
+      before { DataRedactor.clear_custom_patterns! }
+      after  { DataRedactor.clear_custom_patterns! }
+
+      it "redacts a custom match straddling the window end or the commit limit, once" do
+        DataRedactor.add_pattern(name: "emp_id", regex: "EMP-[0-9]{30}")
+        token = "EMP-" + "7" * 30
+        [cs - ov, cs].each do |at|
+          [1, 17, 33].each do |left|
+            text = plant_tokens([at - left], total: 2 * cs + 100) { " #{token} " }
+            expect(DataRedactor.redact(text)).not_to include("7" * 5)
+            names = DataRedactor.scan(text)[:matches].map { |m| m[:name] }
+            expect(names).to eq(["emp_id"]), "#{left} bytes left of #{at}"
+          end
+        end
+      end
+    end
+  end
+
   # Overlap-resolution behaviour: longest-match-wins, with pattern-id as the
   # tiebreak for equal-length matches (mm_resolve in matcher.c). When two patterns
   # match overlapping spans the LONGER span is kept; when two match the SAME span

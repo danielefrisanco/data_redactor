@@ -11,4 +11,5 @@ RSpec.configure do |config|
   end
 
   config.include RedactionHelpers
+  config.include ChunkingHelpers
 end

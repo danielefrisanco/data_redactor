@@ -9,66 +9,65 @@ section at the bottom (kept here, not in DONE.md — it's reference, not a task)
 
 ## Engine & correctness
 
-### 🔴 BUG — chunk boundaries leak secrets in the clear (scope, then fix)
-**Reproduced 2026-08-08 against 0.17.1. Not a "documented limitation" — a
-redaction gem emitting an unredacted AWS key is a correctness bug, and it is the
-one open item that silently produces wrong, unsafe output.** Both split paths in
-`_chunk_bytes` (`lib/data_redactor.rb`) leak; only the first was previously
-written up, and the second is the more dangerous of the two.
-
-**1. Newline-aligned split.** Patterns whose separator is `[[:space:]]*` — e.g.
-`keyname_anchored_secret`, `patterns.c:627` — match across a `\n`, because POSIX
-`[[:space:]]` includes newline. A key ending one chunk with its value opening the
-next is never seen as a pair:
+### 🔴 BUG — `password=<value>` leaks the value's tail when key and value form a 40+ byte run
+Found 2026-12-13 while scoping TASK-001. Not related to chunking: a 60-byte
+string reproduces it.
 ```
-chunk1 ends:   "x\npassword:\n"
-chunk2 starts: "   hunter2secret\ntai"     → "hunter2secret" emitted verbatim
+"ab,password=" + "Q"*40   → 1 × aws_secret_access_key, last 9 Q's in the clear
+"ab,password=" + "Q"*100  → 2 × aws_secret_access_key, last 29 Q's in the clear
+"password: "   + "Q"*300  → 1 × keyname_anchored_secret, nothing leaks
 ```
-This one is **not** limited to the no-newline fallback, which is what the earlier
-write-up assumed. The ordinary, newline-respecting split leaks too.
+`aws_secret_access_key` is `[A-Za-z0-9/+=]{40}`, and `=` and letters are both in
+that class. So `password=QQQ…` is one long run, and the first 40-byte block
+starts at the `p` of `password`, 9 bytes **before** the
+`keyname_anchored_secret` match (which starts at the value). The keyname match
+is found (`only:` it alone gives `start 12, length 40` for the first string), but
+the resolver keeps the earlier-starting overlapping candidate, even when the
+keyname match is as long or longer (see the github/aws spec in
+`chunking_spec.rb`). The rest of the run is chopped
+into further 40-byte blocks and whatever is left (`run length mod 40`, up to 39
+bytes) is emitted verbatim. A space or `:` breaks the run, which is why
+`password: …` works. Values short enough that `key=value` stays under 40 bytes
+are also fine.
+Exposure: query strings, `.env` dumps, and logged form bodies (`password=`,
+`token=`, `api_key=` with a long value and no space).
+Fix options to weigh:
+- Have resolution prefer the keyname match when it overlaps an
+  `aws_secret_access_key` block. This is targeted but special-cases one pair.
+- Resolve overlaps by covering their union rather than dropping a loser
+  ("redact more"). This is general but changes `scan` output (fewer and longer
+  matches).
+- Never leave a sub-40-byte tail of a run that `aws_secret_access_key`
+  chopped. This doesn't fix the keyname losing its tag.
+Spec: the three strings above, plus `token=`/`api_key=` variants, and a value of
+exactly 31 bytes (key+value = 40).
 
-**2. No-newline hard split (worse).** When a single line exceeds `CHUNK_SIZE`,
-the fallback cuts at exactly 65536 bytes, straight through whatever token sits
-there:
-```
-chunk1 tail: "xxx AKIAIO"
-chunk2:      "SFODNN7EXAMPLE end"
-output:      "xxxxx AKIAIOSFODNN7EXAMPLE end"   ← full key, in the clear
-```
-Minified single-line JSON logs are routinely well over 64 KB, and for those
-*every* chunk boundary is a blind mid-token cut — not a rare edge case.
-
-**Scope this before writing any fix — deliberately not started 2026-08-08.**
-The two repros above each produced exactly **two** chunks, so they demonstrate a
-leak at *a* boundary; they do **not** establish the blast radius. Answer these
-first, with tests, and record the answers here:
-- **Every boundary, or only some?** `_chunked_scan` loops over all chunks and
-  scans each in isolation with no overlap, so the mechanism suggests every
-  boundary is equally blind — but that is inference from reading the loop, not a
-  measured result. Build a ≥4-chunk input with a planted secret at every
-  boundary and count how many survive.
-- **Last chunk special?** The `remaining <= CHUNK_SIZE` early-exit takes a
-  different path from the windowed split. Check whether the final boundary
-  behaves like the others.
-- **Which patterns can actually span a cut?** Only some can. `[[:space:]]`-
-  separated ones provably do (case 1). Patterns using `[^[:space:]]` cannot span
-  a newline cut but *can* span a mid-line hard cut. An inventory of which of the
-  89 patterns are exposed, and by which cut type, sizes the real risk.
-- **How wide must the overlap be?** Needs the true longest possible match, which
-  interacts with the 255-char bounded tails from 0.14.1 — the bound may already
-  cap the window usefully.
-- **Does an overlap window double-count?** Dedupe by byte offset in
-  `_chunked_scan` (it already rebases `:start`) — verify against adjacent and
-  nested matches, not just isolated ones.
-
-**Likely fix once scoped:** re-scan an overlap window spanning **every**
-boundary, not just the no-newline fallback the earlier write-up assumed. Specs
-must cover both cut types plus the exact-boundary off-by-ones.
-
-**Interacts with:** the CLI (`exe/data_redactor`) below — piped `kubectl logs` /
-CI logs cross 64 KB on essentially every invocation, which would turn a latent
-library edge case into the CLI's normal path. Also the general form of the
-streaming API (#8).
+### Engine is quadratic on a long alphanumeric run (perf)
+Found 2026-12-13 while scoping TASK-001. A single `_redact` call on one run of
+letters/digits with no separator costs time quadratic in the run length:
+64 KB of `x` takes 8.0 s, and 128 KB takes 31.6 s. Typical log/JSON shapes are
+linear (256 KB in about 22 ms). The likely cause is that candidates restart at
+every byte of the run and each one scans forward to the run end.
+`aws_secret_access_key`'s `{40}` and the boundary-wrapped digit patterns are the
+suspects, but this is not profiled yet.
+**Why chunking hides it:** the cost is quadratic *per call*, in the length that
+call sees. `redact` cuts large inputs into 64 KB windows, so each call costs at
+most ~8 s and the total grows linearly: 1 MB of `x` ≈ 16 windows × 8 s ≈ 2 min.
+One whole-input call would be (1 MB / 64 KB)² = 256 × 8 s ≈ 34 min. So the
+windows are a safety cap, not a fix. 8 s per 64 KB is still a DoS vector for
+anything that redacts attacker-controlled input (base64 blobs, minified
+payloads), and an input under 64 KB isn't chunked at all.
+**The windows also leave a leak:** they overlap by 1 KB (0.18.1), but eight
+built-ins and every custom pattern are unbounded. A match longer than the
+overlap with no whitespace can still leak at a cut: a 1742-byte presigned URL
+with an STS token, in minified JSON, leaked at 4 of 28 positions around the
+limit. A 4 KB overlap closed that probe (+6% on 4 MB) but is still not a bound.
+A linear engine lets built-ins drop the windows and closes this for them.
+Fix: profile which patterns dominate, then make the scan linear in the run
+(e.g. a single forward pass per run for fixed-width classes instead of a
+restart per start byte). Then reconsider whether `CHUNK_SIZE` is still needed.
+Spec idea: a timing-ratio guard like the linear-`mm_resolve` one in
+`chunking_spec.rb` (a 32 KB run vs a 16 KB run, ratio < 3).
 
 ### C audit — hardening & cleanup (findings 4–12)
 Details and line references are in the audit doc. None of these change output on
@@ -227,9 +226,8 @@ who never write Ruby — `kubectl logs … | data_redactor`, CI log scrubbing, a
 pre-push hook — and turns every promotion post's demo into one shell line. No
 new deps; an afternoon of work on the existing API.
 
-**Sequencing:** the chunk-boundary bug at the top of Engine & correctness lands
-first — piped log input crosses 64 KB constantly, so shipping the CLI ahead of
-it would make that leak the CLI's normal path rather than a latent edge case.
+**Sequencing:** unblocked. The chunk-boundary leak that piped log input (well
+over 64 KB) would have hit on every call is fixed in 0.18.1 (see DONE.md).
 
 **⚠️ `--scan` output contains the raw secrets.** `scan` returns `:value` per
 match (`lib/data_redactor.rb`), i.e. the unredacted token. A naive
@@ -295,14 +293,16 @@ card number in a support transcript), not the architecture.
 
 ### Path to 1.0
 0.x scares exactly the compliance-minded teams the gem targets. Define what 1.0
-requires (checksum validation, chunk-boundary fix, the adoption integrations
+requires (checksum validation, the adoption integrations
 above, stable API commitment), state it in the README, and cut 1.0 when the
 list is done rather than drifting through 0.x forever.
 
 ### Streaming API (#8)
 `DataRedactor.redact_stream(input_io, output_io)`. Chunk boundaries can split a
 match — needs an overlap/lookback window equal to the longest pattern. Solve
-together with the engine's `mm_scan_chunk` item above.
+together with the engine's `mm_scan_chunk` item above. The windowed path for
+large Strings (`_redact_window`/`_scan_window`, 0.18.1) already does this over
+an in-memory String and is the natural starting point.
 
 ### Value-level allowlist
 `DataRedactor.redact(text, allow: [/example\.com/, "test@foo.com"])` — suppress

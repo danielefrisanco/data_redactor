@@ -1,11 +1,11 @@
 id: TASK-001
 title: Fix chunk boundaries leaking unredacted tokens
 type: fix
-status: todo
+status: done
 priority: high
 created: '2026-10-06'
-updated: '2026-10-06'
-branch: null
+updated: '2026-12-13'
+branch: fix/001-fix-chunk-boundaries-leaking-unredacted
 depends_on: []
 context: "TODO.md → Engine & correctness → \"\U0001F534 BUG — chunk boundaries leak secrets in the clear\"\
   .\nReproduced 2026-08-08 against 0.17.1. Both split paths in `_chunk_bytes` (lib/data_redactor.rb) leak:\n\
@@ -29,4 +29,62 @@ acceptance_criteria:
   with adjacent and nested matches'
 - CHANGELOG.md has a Fixed entry under [Unreleased], and the TODO.md item has moved to DONE.md
 plan: []
-notes: []
+notes:
+- at: 2026-12-13 11:09
+  text: started on fix/001-fix-chunk-boundaries-leaking-unredacted
+- at: 2026-12-13 11:15
+  text: 'SCOPE Q1 every boundary: yes. 5-chunk inputs with a secret planted at all 4 boundaries: hard
+    cut (one long line, AKIAIOSFODNN7EXAMPLE split 10|10) 4/4 survive; newline cut (password:\n | ''   hunter2secretN'')
+    4/4 survive. Whole-text _redact of the same newline input: 0 survive.'
+- at: 2026-12-13 11:15
+  text: 'SCOPE Q2 last chunk: not special. The 4th boundary (into the remaining<=CHUNK_SIZE tail) leaks
+    exactly like the windowed ones in both probes. Single-boundary off-by-one sweep: key leaks for every
+    split 1..19 bytes left of the cut; 0 and 20 (key wholly on one side) are safe.'
+- at: 2026-12-13 11:15
+  text: 'SCOPE Q3 inventory: hard mid-line cut — every pattern of length >= 2 is exposed (all 89 + customs).
+    Newline cut — only patterns whose match can contain \n: keyname_anchored_secret (88, [[:space:]]*)
+    and microsoft_teams_webhook (1, [^/ ]+ admits \n). Boundary-wrapped patterns gain a false left boundary
+    at a hard cut (redact-more, not a leak).'
+- at: 2026-12-13 11:15
+  text: 'SCOPE Q4 overlap width: longest bounded built-in match is jwt at 773 bytes (verified via scan);
+    every other cap is {..,255}. 8 built-ins are unbounded (aws_s3_presigned_url, microsoft_teams_webhook,
+    mongodb_connection_string, sentry_dsn, uri_with_password, pem_private_key, email, keyname_anchored_secret)
+    and so are custom patterns — no fixed overlap covers them; a match touching the window end must be
+    treated as possibly truncated.'
+- at: 2026-12-13 11:15
+  text: 'SCOPE Q5 double count: today none (chunks are disjoint, starts rebased). Any overlap fix must
+    give each match a single owner window (by start offset) — spec with adjacent and nested matches inside
+    the overlap.'
+- at: 2026-12-13 11:15
+  text: 'FINDING (out of scope): whole-text _redact is quadratic on a long alnum run — 64 KB of ''x''
+    8.0 s, 128 KB 31.6 s (typical log/JSON shapes are linear, 256 KB ~22 ms). Chunking therefore cannot
+    be removed; worth its own TODO item.'
+- at: 2026-12-13 11:16
+  text: 'ANSWER: fix approach → C commit limit: optional limit arg on private _redact/_scan, emit only
+    matches starting before it, return where output stopped; Ruby loop overlaps windows by 1 KB.'
+- at: 2026-12-13 11:28
+  text: 'Fix in be22dfb: _redact_window/_scan_window commit limit in C (cut_t carried through custom passes),
+    Ruby _each_window with 1 KB CHUNK_OVERLAP, whitespace-snapped limit, window doubling when the committed
+    text reaches the window end. 11 new specs in chunking_spec.rb (10 fail on main): both repros, 5-window
+    inputs for both cut types, 0..20 splits across the window end and the commit limit vs whole-text output,
+    window growth (S3 URL > overlap), dense adjacent and nested matches vs whole-text scan, custom pattern
+    straddling. Suite 442/0. Open limitation: an unbounded match longer than 1 KB that the window cannot
+    see at all (e.g. email whose @ is past the window end).'
+- at: 2026-12-13 11:53
+  text: 'REVIEW: PASS — all six criteria met; differential fuzz (60 inputs ≥140 KB) matched whole-text
+    redact/scan; C buffer sizing, cut tracking and raise paths sound'
+- at: 2026-12-13 11:53
+  text: 'done — 11 window-boundary specs in chunking_spec.rb (10 fail on main) cover both repros, 5-window
+    inputs for both cut types, 0..20 splits at window end and commit limit vs whole-text, growth, adjacent/nested/custom
+    once-only; suite 442/0. Left for later: an unbounded match >1 KB the window cannot see (DONE.md);
+    two engine findings in TODO.md. User to push and open the PR.'
+- at: 2026-12-13 16:57
+  text: 'DECISION 2026-12-13: user holds PR #66 unmerged until a full fix. Gap found after completion:
+    a token >1 KB straddling a commit limit that the window cannot see still leaks (1.7 KB S3 presigned
+    URL with STS token in minified JSON leaked token+ASIA credential at 4/28 positions; 4 KB and 8 KB
+    overlaps close that case at +6%/+17%). CHANGELOG ''Output matches a single whole-input pass'' overclaims.
+    Full fix path: make the engine linear on long runs (TODO item), then drop windowing for built-ins.'
+- at: 2026-12-13 17:02
+  text: 'DECISION: hold lifted, PR #66 OK to merge. Narrower leak than main; remaining long-match gap
+    stated in CHANGELOG/DONE and tracked in TODO (quadratic-engine entry). Not measured: the presigned-URL
+    probe on main.'
