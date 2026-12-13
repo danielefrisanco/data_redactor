@@ -1,0 +1,46 @@
+id: TASK-005
+title: 'Spike: evaluate an RE2-style forward+reverse linear scan for the engine'
+type: chore
+status: todo
+priority: high
+created: '2026-12-13'
+updated: '2026-12-13'
+branch: null
+depends_on: []
+context: "Study and prototype only. No shipped code in ext/. Decides between option 3 (this) and\noption\
+  \ 1 (TASK-006, failed-DFA-state memo) for the quadratic-engine problem.\n\nProfiling 2026-12-13 (scratch\
+  \ C harness that calls mm_scan with one pattern enabled at a\ntime, 16 KB vs 32 KB input; a ratio of\
+  \ about 4 means quadratic):\n- Only `uri_with_password` (#5) and `email` (#50) are quadratic per call:\
+  \ ratio 4.0, about 1 s\n  each at 32 KB of 'x' (64 KB of 'x' ≈ 8 s). Every other built-in is linear.\
+  \ Random base64\n  is linear for all (21 ms total at 32 KB). TODO.md's suspects (aws_secret_access_key\
+  \ {40},\n  the digit patterns) were wrong.\n- Shapes that stay quadratic even with the required literal\
+  \ present: 'x…x@x' (email, no\n  dot) and 'a…a://b' (uri_with_password). Plain 'x…x' hits both.\n- Cause:\
+  \ scan_one (ext/data_redactor/matcher.c ~954-1067) restarts at every start byte, runs\n  the DFA until\
+  \ it dies, then does pos++. Both regexes begin with an unbounded class\n  (`[a-zA-Z0-9._%+-]+@…`, `[A-Za-z][A-Za-z0-9+_-]*://…`)\
+  \ that keeps the DFA alive through a\n  long run. Their infix literals ('@', '://') are unused: engine_set_literal\
+  \ (~647-653)\n  turns can_skip off when max_len is unbounded. A literal-presence check alone is not\
+  \ enough.\n\nWhy the engine is per-start restart today (docs/research_log.md): v11 chose it because\
+  \ it\nreproduces String#gsub's non-overlapping leftmost-longest output, after the earlier\nsingle-pass\
+  \ attempts were fast but wrong (v4.2 merged NFA 4/13 correct; v9/v10 bad reset\nlogic). The log noted\
+  \ the O(N²) worst case (~1057-1067) and planned a \"single-pass rewrite\"\nas v15.2 (~1116), but v15.2\
+  \ became the union-bitmap experiment and the rewrite was never\ndone. A per-pattern RE2-style forward+reverse\
+  \ DFA was never evaluated (not in the log).\nWindows (CHUNK_SIZE 64 KB, 1 KB overlap) cap the per-call\
+  \ cost but are not a fix, and leave\na long-match leak at cuts.\n\nQuestions:\n1. Can a per-pattern\
+  \ forward DFA (unanchored, finds the earliest match end) + reverse DFA\n   (finds the leftmost start)\
+  \ + anchored forward DFA (finds the longest end) reproduce\n   scan_one byte-for-byte? Cover non-overlapping\
+  \ resume (match_end, or CORE end for\n   boundary-wrapped), keyname_anchored value trimming, min_len,\
+  \ BOL/EOL anchors, the\n   near-EOL NFA fallback, and how it fits the digit and IBAN group passes.\n\
+  2. What does building a reversed program cost in the existing parser/bytecode (AST →\n   emit_node),\
+  \ and the extra DFA cache memory per thread?\n3. Does it hold for custom patterns (add_pattern)?\n4.\
+  \ Per-call throughput against today's engine on the realistic benchmark corpus, and\n   linearity on\
+  \ the adversarial shapes.\n5. Would it let built-ins drop windowing (and close the long-match leak at\
+  \ cuts)?"
+acceptance_criteria:
+- A new docs/research_log.md section answers questions 1-5, with measurements on the shapes 'x…x', 'x…x@x',
+  'a…a://b' and random base64 (16 KB vs 32 KB ratio) plus the realistic benchmark corpus
+- A differential check of the prototype against the current engine's output is reported (inputs, count,
+  mismatches)
+- The section ends with an explicit recommendation, option 3 or option 1 (TASK-006), for the user to decide
+- Prototype code lives in benchmark/ or scratch, nothing under ext/ changes
+plan: []
+notes: []

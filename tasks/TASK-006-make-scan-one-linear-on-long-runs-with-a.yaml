@@ -1,0 +1,33 @@
+id: TASK-006
+title: Make scan_one linear on long runs with a failed-DFA-state memo
+type: perf
+status: todo
+priority: high
+created: '2026-12-13'
+updated: '2026-12-13'
+branch: null
+depends_on:
+- TASK-005
+context: "Option 1, chosen by the user 2026-12-13. Waits on the TASK-005 spike: if it recommends\nthe\
+  \ forward+reverse engine (option 3) and the user picks that, this task may be cancelled.\nProfiling\
+  \ facts and cause: see TASK-005 context (only `email` and `uri_with_password` are\nquadratic; scan_one\
+  \ restarts per start byte; matcher.c ~954-1067).\n\nIdea: when a DFA attempt from pos fails, record\
+  \ the DFA state it reached at each position.\nA later attempt that reaches the same state at the same\
+  \ position must also fail, so stop\nit there. Reason: the future from (position, state) is identical,\
+  \ and a later start only\nmakes spans shorter, so min_len cannot rescue a match the earlier attempt\
+  \ rejected.\nReasoned, not yet tested.\n- Needs a per-thread scratch buffer sized to the input, grown\
+  \ once and reused: the\n  zero-allocation gate (benchmark/ci_alloc_gate.c) must stay green.\n- Does\
+  \ not cover the NFA path (near-EOL, boundary-wrapped at pos 0): check whether that matters.\n- Option\
+  \ 2 (jump to the end of the leading-class run, for these two patterns only) is\n  rejected as an engine\
+  \ fix."
+acceptance_criteria:
+- email and uri_with_password show a 16 KB→32 KB time ratio of about 2 on 'x…x', 'x…x@x' and 'a…a://b'
+- Output is byte-identical to the current engine on the full spec suite and a differential fuzz
+- A timing-ratio spec in chunking_spec.rb (32 KB vs 16 KB run, ratio < 3) guards it, like the linear mm_resolve
+  one
+- benchmark/ci_alloc_gate.c passes (no steady-state allocation)
+- Throughput on the realistic benchmark corpus is not worse than before
+- CHANGELOG.md has a Fixed entry under [Unreleased]; the TODO.md quadratic-engine entry moves to DONE.md,
+  with a note on whether CHUNK_SIZE is still needed
+plan: []
+notes: []
