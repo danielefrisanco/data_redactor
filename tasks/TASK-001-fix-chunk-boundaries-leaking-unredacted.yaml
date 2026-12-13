@@ -84,3 +84,7 @@ notes:
     URL with STS token in minified JSON leaked token+ASIA credential at 4/28 positions; 4 KB and 8 KB
     overlaps close that case at +6%/+17%). CHANGELOG ''Output matches a single whole-input pass'' overclaims.
     Full fix path: make the engine linear on long runs (TODO item), then drop windowing for built-ins.'
+- at: 2026-12-13 17:02
+  text: 'DECISION: hold lifted, PR #66 OK to merge. Narrower leak than main; remaining long-match gap
+    stated in CHANGELOG/DONE and tracked in TODO (quadratic-engine entry). Not measured: the presigned-URL
+    probe on main.'
