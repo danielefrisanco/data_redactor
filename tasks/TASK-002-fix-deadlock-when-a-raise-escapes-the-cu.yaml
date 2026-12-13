@@ -1,11 +1,11 @@
 id: TASK-002
 title: Fix deadlock when a raise escapes the custom-pattern mutex
 type: fix
-status: todo
+status: in_progress
 priority: high
 created: '2026-10-06'
-updated: '2026-10-06'
-branch: null
+updated: '2026-12-13'
+branch: fix/002-fix-deadlock-when-a-raise-escapes-the-cu
 depends_on: []
 context: 'TODO.md → Engine & correctness → "🔴 BUG — raise under the custom-pattern mutex deadlocks the
   process".
@@ -38,4 +38,6 @@ acceptance_criteria:
   instead of hanging'
 - CHANGELOG.md has a Fixed entry under [Unreleased], and the TODO.md item has moved to DONE.md
 plan: []
-notes: []
+notes:
+- at: 2026-12-13 10:32
+  text: started on fix/002-fix-deadlock-when-a-raise-escapes-the-cu
