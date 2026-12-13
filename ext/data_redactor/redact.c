@@ -135,21 +135,21 @@ char *replace_all_matches(regex_t *pattern, const char *input, size_t in_len,
     return output;
 }
 
-/* Copy the whole enable_bits Array into a C int[] of max(len, NUM_PATTERNS)
- * entries (missing ones 0), so nothing reads the Array once the custom-pattern
- * mutex is held: NUM2INT can raise or call a user's #to_int. The buffer is owned
- * by *store, so the GC reclaims it if that raise happens; release it with
- * rb_free_tmp_buffer(store). */
-int *copy_enable_bits(VALUE rb_enable_bits, volatile VALUE *store, long *n_bits) {
+long enable_bits_count(VALUE rb_enable_bits) {
     long alen = RARRAY_LEN(rb_enable_bits);
-    long n = alen > NUM_PATTERNS ? alen : NUM_PATTERNS;
-    int *bits = (int *)rb_alloc_tmp_buffer(store, n * (long)sizeof(int));
+    return alen > NUM_PATTERNS ? alen : NUM_PATTERNS;
+}
+
+/* Copy the enable_bits Array into bits[0..n) (missing entries 0), so nothing
+ * reads the Array once the custom-pattern mutex is held: NUM2INT can raise or
+ * call a user's #to_int. Callers allocate `bits` with ALLOCV_N, which the GC
+ * reclaims if that raise happens. */
+void copy_enable_bits(VALUE rb_enable_bits, int *bits, long n) {
+    long alen = RARRAY_LEN(rb_enable_bits);
     for (long i = 0; i < n; i++) {
         VALUE v = i < alen ? rb_ary_entry(rb_enable_bits, i) : Qnil;
         bits[i] = (RTEST(v) && NUM2INT(v) != 0) ? 1 : 0;
     }
-    *n_bits = n;
-    return bits;
 }
 
 /* Redact the built-in patterns from `input` (len bytes) with the v19 engine,
@@ -282,9 +282,10 @@ VALUE rb_data_redactor_redact(VALUE self, VALUE rb_text,
     int ph_mode = NUM2INT(rb_ph_mode);
     const char *ph_str_plain = StringValueCStr(rb_ph_str);
 
-    volatile VALUE bits_store = 0;
-    long n_bits;
-    int *bits = copy_enable_bits(rb_enable_bits, &bits_store, &n_bits);
+    VALUE bits_store;
+    long n_bits = enable_bits_count(rb_enable_bits);
+    int *bits = ALLOCV_N(int, bits_store, n_bits);
+    copy_enable_bits(rb_enable_bits, bits, n_bits);
 
     const char *input = RSTRING_PTR(rb_text);
     size_t in_len = (size_t)RSTRING_LEN(rb_text);
@@ -294,7 +295,7 @@ VALUE rb_data_redactor_redact(VALUE self, VALUE rb_text,
     size_t work_len = 0;
     char *working = redact_builtins_maybe_nogvl(input, in_len, bits, ph_mode, ph_str_plain, &work_len);
     if (!working) {
-        rb_free_tmp_buffer(&bits_store);
+        ALLOCV_END(bits_store);
         rb_raise(rb_eNoMemError, "built-in redaction allocation failed");
     }
 
@@ -305,7 +306,7 @@ VALUE rb_data_redactor_redact(VALUE self, VALUE rb_text,
      * incidentally beyond what today already did. */
     customs_pass_t pass = { bits, n_bits, ph_mode, ph_str_plain, working, work_len };
     custom_patterns_with_lock(redact_customs_locked, (VALUE)&pass);
-    rb_free_tmp_buffer(&bits_store);
+    ALLOCV_END(bits_store);
     working  = pass.working;
     work_len = pass.work_len;
     if (!working) rb_raise(rb_eNoMemError, "replace_all_matches allocation failed (custom)");

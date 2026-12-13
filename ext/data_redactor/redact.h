@@ -23,11 +23,12 @@ char *replace_all_matches(regex_t *pattern, const char *input, size_t in_len,
                           size_t *out_len_p);
 
 /*
- * Copy the enable_bits Array into a C int[] of max(len, NUM_PATTERNS) entries,
- * before the custom-pattern mutex is taken. The buffer is owned by *store;
- * release it with rb_free_tmp_buffer(store). Writes the entry count to *n_bits.
+ * Copy the enable_bits Array into a C int[] before the custom-pattern mutex is
+ * taken. enable_bits_count gives the entry count, max(len, NUM_PATTERNS);
+ * allocate that many ints with ALLOCV_N and pass them to copy_enable_bits.
  */
-int *copy_enable_bits(VALUE rb_enable_bits, volatile VALUE *store, long *n_bits);
+long enable_bits_count(VALUE rb_enable_bits);
+void copy_enable_bits(VALUE rb_enable_bits, int *bits, long n);
 
 /*
  * DataRedactor._redact(text, ph_mode, ph_str, enable_bits) -> String

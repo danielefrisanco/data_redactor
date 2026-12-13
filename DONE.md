@@ -190,8 +190,8 @@ rewrite needed.
   again and `Timeout` couldn't fire. A raise isn't the only hazard: any Ruby call
   that lets another thread take the GVL deadlocks the same way. So `rb_ensure`
   (`custom_patterns_with_lock`) is only the backstop, and the real fix is that the
-  locked bodies are plain C. `copy_enable_bits` copies the whole array into a
-  `rb_alloc_tmp_buffer` before locking (GC-owned, so a raising `#to_int` leaks
+  locked bodies are plain C. `copy_enable_bits` copies the whole array into an
+  `ALLOCV_N` buffer before locking (GC-owned, so a raising `#to_int` leaks
   nothing), and also runs before `RSTRING_PTR`, because `#to_int` is user code.
   `scan` records custom hits as offsets into one byte arena, because the working
   buffer is rewritten and a pattern's name can be freed once the lock drops, and

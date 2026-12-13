@@ -159,9 +159,10 @@ VALUE rb_data_redactor_scan(VALUE self, VALUE rb_text, VALUE rb_enable_bits) {
     Check_Type(rb_text,        T_STRING);
     Check_Type(rb_enable_bits, T_ARRAY);
 
-    volatile VALUE bits_store = 0;
-    long n_bits;
-    int *bits = copy_enable_bits(rb_enable_bits, &bits_store, &n_bits);
+    VALUE bits_store;
+    long n_bits = enable_bits_count(rb_enable_bits);
+    int *bits = ALLOCV_N(int, bits_store, n_bits);
+    copy_enable_bits(rb_enable_bits, bits, n_bits);
 
     const char *input  = RSTRING_PTR(rb_text);
     size_t      in_len = (size_t)RSTRING_LEN(rb_text);
@@ -177,7 +178,7 @@ VALUE rb_data_redactor_scan(VALUE self, VALUE rb_text, VALUE rb_enable_bits) {
     size_t n_ev;
     for (;;) {
         mm_match_t *grown = (mm_match_t *)realloc(ev, cap * sizeof(mm_match_t));
-        if (!grown) { free(ev); rb_free_tmp_buffer(&bits_store); rb_raise(rb_eNoMemError, "mm_scan alloc"); }
+        if (!grown) { free(ev); ALLOCV_END(bits_store); rb_raise(rb_eNoMemError, "mm_scan alloc"); }
         ev = grown;
         n_ev = mm_scan(input, in_len, bits, (size_t)NUM_PATTERNS, ev, cap);
         if (n_ev < cap) break;
@@ -207,7 +208,7 @@ VALUE rb_data_redactor_scan(VALUE self, VALUE rb_text, VALUE rb_enable_bits) {
     size_t ph_len  = strlen(ph_plain.str); /* "[REDACTED]" = 10 */
     size_t out_cap = in_len + n_ev * ph_len + 1;
     char *working  = (char *)malloc(out_cap);
-    if (!working) { free(ev); rb_free_tmp_buffer(&bits_store); rb_raise(rb_eNoMemError, "scan working buffer alloc"); }
+    if (!working) { free(ev); ALLOCV_END(bits_store); rb_raise(rb_eNoMemError, "scan working buffer alloc"); }
 
     size_t out_len = 0, cur = 0;
     for (size_t i = 0; i < n_ev; i++) {
@@ -228,7 +229,7 @@ VALUE rb_data_redactor_scan(VALUE self, VALUE rb_text, VALUE rb_enable_bits) {
     scan_customs_t pass = { bits, n_bits, ev, n_ev, ph_len, working, work_len,
                             NULL, 0, 0, NULL, 0, 0, 0 };
     custom_patterns_with_lock(scan_customs_locked, (VALUE)&pass);
-    rb_free_tmp_buffer(&bits_store);
+    ALLOCV_END(bits_store);
     free(ev);
     working  = pass.working;
     work_len = pass.work_len;
