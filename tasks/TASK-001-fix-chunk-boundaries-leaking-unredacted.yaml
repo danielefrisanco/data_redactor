@@ -1,11 +1,11 @@
 id: TASK-001
 title: Fix chunk boundaries leaking unredacted tokens
 type: fix
-status: todo
+status: in_progress
 priority: high
 created: '2026-10-06'
-updated: '2026-10-06'
-branch: null
+updated: '2026-12-13'
+branch: fix/001-fix-chunk-boundaries-leaking-unredacted
 depends_on: []
 context: "TODO.md → Engine & correctness → \"\U0001F534 BUG — chunk boundaries leak secrets in the clear\"\
   .\nReproduced 2026-08-08 against 0.17.1. Both split paths in `_chunk_bytes` (lib/data_redactor.rb) leak:\n\
@@ -29,4 +29,6 @@ acceptance_criteria:
   with adjacent and nested matches'
 - CHANGELOG.md has a Fixed entry under [Unreleased], and the TODO.md item has moved to DONE.md
 plan: []
-notes: []
+notes:
+- at: 2026-12-13 11:09
+  text: started on fix/001-fix-chunk-boundaries-leaking-unredacted
