@@ -1,7 +1,7 @@
 id: TASK-001
 title: Fix chunk boundaries leaking unredacted tokens
 type: fix
-status: in_progress
+status: done
 priority: high
 created: '2026-10-06'
 updated: '2026-12-13'
@@ -70,3 +70,11 @@ notes:
     window growth (S3 URL > overlap), dense adjacent and nested matches vs whole-text scan, custom pattern
     straddling. Suite 442/0. Open limitation: an unbounded match longer than 1 KB that the window cannot
     see at all (e.g. email whose @ is past the window end).'
+- at: 2026-12-13 11:53
+  text: 'REVIEW: PASS — all six criteria met; differential fuzz (60 inputs ≥140 KB) matched whole-text
+    redact/scan; C buffer sizing, cut tracking and raise paths sound'
+- at: 2026-12-13 11:53
+  text: 'done — 11 window-boundary specs in chunking_spec.rb (10 fail on main) cover both repros, 5-window
+    inputs for both cut types, 0..20 splits at window end and commit limit vs whole-text, growth, adjacent/nested/custom
+    once-only; suite 442/0. Left for later: an unbounded match >1 KB the window cannot see (DONE.md);
+    two engine findings in TODO.md. User to push and open the PR.'
