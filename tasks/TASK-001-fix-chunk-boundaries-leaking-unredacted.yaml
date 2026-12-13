@@ -59,3 +59,14 @@ notes:
   text: 'FINDING (out of scope): whole-text _redact is quadratic on a long alnum run — 64 KB of ''x''
     8.0 s, 128 KB 31.6 s (typical log/JSON shapes are linear, 256 KB ~22 ms). Chunking therefore cannot
     be removed; worth its own TODO item.'
+- at: 2026-12-13 11:16
+  text: 'ANSWER: fix approach → C commit limit: optional limit arg on private _redact/_scan, emit only
+    matches starting before it, return where output stopped; Ruby loop overlaps windows by 1 KB.'
+- at: 2026-12-13 11:28
+  text: 'Fix in be22dfb: _redact_window/_scan_window commit limit in C (cut_t carried through custom passes),
+    Ruby _each_window with 1 KB CHUNK_OVERLAP, whitespace-snapped limit, window doubling when the committed
+    text reaches the window end. 11 new specs in chunking_spec.rb (10 fail on main): both repros, 5-window
+    inputs for both cut types, 0..20 splits across the window end and the commit limit vs whole-text output,
+    window growth (S3 URL > overlap), dense adjacent and nested matches vs whole-text scan, custom pattern
+    straddling. Suite 442/0. Open limitation: an unbounded match longer than 1 KB that the window cannot
+    see at all (e.g. email whose @ is past the window end).'
