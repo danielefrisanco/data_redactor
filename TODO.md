@@ -57,6 +57,12 @@ One whole-input call would be (1 MB / 64 KB)² = 256 × 8 s ≈ 34 min. So the
 windows are a safety cap, not a fix. 8 s per 64 KB is still a DoS vector for
 anything that redacts attacker-controlled input (base64 blobs, minified
 payloads), and an input under 64 KB isn't chunked at all.
+**The windows also leave a leak:** they overlap by 1 KB (0.18.1), but eight
+built-ins and every custom pattern are unbounded. A match longer than the
+overlap with no whitespace can still leak at a cut: a 1742-byte presigned URL
+with an STS token, in minified JSON, leaked at 4 of 28 positions around the
+limit. A 4 KB overlap closed that probe (+6% on 4 MB) but is still not a bound.
+A linear engine lets built-ins drop the windows and closes this for them.
 Fix: profile which patterns dominate, then make the scan linear in the run
 (e.g. a single forward pass per run for fixed-width classes instead of a
 restart per start byte). Then reconsider whether `CHUNK_SIZE` is still needed.

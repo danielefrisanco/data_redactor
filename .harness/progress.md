@@ -19,6 +19,6 @@ Append-only. Newest entry at the bottom. Written by `/harness:handoff` and `/har
 
 ## 2026-12-13 — TASK-001 done: Fix chunk boundaries leaking unredacted tokens
 - Scoping (notes before the fix): every 64 KB cut leaked, the last one included, for both newline-aligned and hard mid-line cuts. Chunking must stay because the engine is quadratic on long alphanumeric runs.
-- Inputs over 64 KB are now walked in windows that overlap by 1 KB. The C functions `_redact_window`/`_scan_window` apply only matches that start before a commit limit, the limit is carried through the custom passes, and the window doubles when a match reaches its end. Output equals one whole-input pass, and speed is unchanged.
+- Inputs over 64 KB are now walked in windows that overlap by 1 KB. The C functions `_redact_window`/`_scan_window` apply only matches that start before a commit limit, the limit is carried through the custom passes, and the window doubles when a match reaches its end. Speed is unchanged. Not complete: a match over ~1 KB with no whitespace can still leak at a cut (presigned URL probe, 4 of 28 positions); tracked in TODO under the quadratic-engine entry.
 - 11 window-boundary specs in `chunking_spec.rb` (10 fail on main). Reviewer PASS, including a 60-input differential fuzz. CHANGELOG Fixed, TODO → DONE, plus two new TODO findings (`password=` tail leak, quadratic runs).
 - Commits: be22dfb (fix), 4bd2272 (TODO findings), plus spec wording and task bookkeeping. Branch `fix/001-fix-chunk-boundaries-leaking-unredacted`: user to push and open the PR.

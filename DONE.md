@@ -123,7 +123,11 @@ serve both neighbours" below).
   so no fixed overlap covers them. A match that reaches the window end may have
   been cut short, so the window doubles and the pass repeats. Left open: an
   unbounded match longer than the overlap that the window cannot see at all, such
-  as an email whose `@` lies past the window end. A Ruby-only fix was rejected
+  as an email whose `@` lies past the window end. Measured after review: a
+  1742-byte presigned URL in minified JSON leaked at 4 of 28 positions around
+  the limit, so the output does not always equal a whole-input pass. A 4 KB
+  overlap closed that case (+6% on 4 MB) but is still not a bound; the full fix
+  is a linear engine (TODO). A Ruby-only fix was rejected
   because it scans each window twice. Re-scanning costs about 1.5%, and 256 KB
   takes the same time as one whole pass. Of the 11 new specs, 10 fail on the old
   code; the commit-limit sweep has no counterpart there.

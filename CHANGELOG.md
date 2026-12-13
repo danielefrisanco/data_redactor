@@ -21,8 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a newline-aligned cut separated `password:` from a value on the next line. Large
   inputs are now walked in windows that overlap by 1 KB: each window sees the
   whole token, and each match belongs to the window it starts in, so `scan`
-  reports it once. A match that runs past a window's end grows the window. Output
-  matches a single whole-input pass, and speed is unchanged.
+  reports it once. A match that runs past a window's end grows the window. Speed
+  is unchanged. Not yet covered: a match longer than about 1 KB with no
+  whitespace (e.g. a long presigned URL in minified JSON) can still leak where it
+  crosses a cut.
 - **Embedded NUL bytes no longer truncate the output.** `redact` and `scan`
   built their result as a C string, so everything after the first `\0` was
   dropped, including any secret in it: `redact("before\0after AKIA… tail")`
