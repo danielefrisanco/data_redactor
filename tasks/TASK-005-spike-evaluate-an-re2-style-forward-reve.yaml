@@ -1,11 +1,11 @@
 id: TASK-005
 title: 'Spike: evaluate an RE2-style forward+reverse linear scan for the engine'
-type: chore
-status: todo
+type: spike
+status: in_progress
 priority: high
 created: '2026-12-13'
 updated: '2026-12-13'
-branch: null
+branch: spike/005-spike-evaluate-an-re2-style-forward-reve
 depends_on: []
 context: "Study and prototype only. No shipped code in ext/. Decides between option 3 (this) and\noption\
   \ 1 (TASK-006, failed-DFA-state memo) for the quadratic-engine problem.\n\nProfiling 2026-12-13 (scratch\
@@ -36,11 +36,25 @@ context: "Study and prototype only. No shipped code in ext/. Decides between opt
   \ the adversarial shapes.\n5. Would it let built-ins drop windowing (and close the long-match leak at\
   \ cuts)?"
 acceptance_criteria:
-- A new docs/research_log.md section answers questions 1-5, with measurements on the shapes 'x…x', 'x…x@x',
-  'a…a://b' and random base64 (16 KB vs 32 KB ratio) plus the realistic benchmark corpus
+- docs/spikes/TASK-005-*.md answers questions 1-5 (docs/research_log.md gets a short section with the
+  result and a link), with measurements on the shapes 'x…x', 'x…x@x', 'a…a://b' and random base64 (16
+  KB vs 32 KB ratio) plus the realistic benchmark corpus
 - A differential check of the prototype against the current engine's output is reported (inputs, count,
   mismatches)
 - The section ends with an explicit recommendation, option 3 or option 1 (TASK-006), for the user to decide
 - Prototype code lives in benchmark/ or scratch, nothing under ext/ changes
 plan: []
-notes: []
+notes:
+- at: 2026-12-13 17:36
+  text: started on spike/005-spike-evaluate-an-re2-style-forward-reve
+- at: 2026-12-13 17:37
+  text: 'ANSWER: findings location → full findings in docs/spikes/TASK-005-<slug>.md; short docs/research_log.md
+    section with the result and a link'
+- at: 2026-12-13 18:05
+  text: 'ANSWER: prototype location → benchmark/ (committed on the spike branch, re-runnable)'
+- at: 2026-12-13 18:16
+  text: 'ANSWER: temp data → benchmark/spike_out/ (untracked, never committed, delete at end)'
+- at: 2026-12-13 19:06
+  text: 'DRAFT findings in docs/spikes/TASK-005-forward-reverse-scan.md (options listed, no recommendation
+    yet). Paused by user; next: 5000-fuzz result, re-time corpus mode 2, maybe option 1 prototype, answer
+    Q1-5, recommend.'
