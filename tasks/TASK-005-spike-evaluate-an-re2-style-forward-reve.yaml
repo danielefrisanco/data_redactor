@@ -36,7 +36,7 @@ context: "Study and prototype only. No shipped code in ext/. Decides between opt
   \ the adversarial shapes.\n5. Would it let built-ins drop windowing (and close the long-match leak at\
   \ cuts)?"
 acceptance_criteria:
-- A new docs/research_log.md section answers questions 1-5, with measurements on the shapes 'x…x', 'x…x@x',
+- docs/spikes/TASK-005-*.md answers questions 1-5 (docs/research_log.md gets a short section with the result and a link), with measurements on the shapes 'x…x', 'x…x@x',
   'a…a://b' and random base64 (16 KB vs 32 KB ratio) plus the realistic benchmark corpus
 - A differential check of the prototype against the current engine's output is reported (inputs, count,
   mismatches)
@@ -46,3 +46,6 @@ plan: []
 notes:
 - at: 2026-12-13 17:36
   text: started on spike/005-spike-evaluate-an-re2-style-forward-reve
+- at: 2026-12-13 17:37
+  text: 'ANSWER: findings location → full findings in docs/spikes/TASK-005-<slug>.md; short docs/research_log.md
+    section with the result and a link'
