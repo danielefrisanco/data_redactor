@@ -78,3 +78,9 @@ notes:
     inputs for both cut types, 0..20 splits at window end and commit limit vs whole-text, growth, adjacent/nested/custom
     once-only; suite 442/0. Left for later: an unbounded match >1 KB the window cannot see (DONE.md);
     two engine findings in TODO.md. User to push and open the PR.'
+- at: 2026-12-13 16:57
+  text: 'DECISION 2026-12-13: user holds PR #66 unmerged until a full fix. Gap found after completion:
+    a token >1 KB straddling a commit limit that the window cannot see still leaks (1.7 KB S3 presigned
+    URL with STS token in minified JSON leaked token+ASIA credential at 4/28 positions; 4 KB and 8 KB
+    overlaps close that case at +6%/+17%). CHANGELOG ''Output matches a single whole-input pass'' overclaims.
+    Full fix path: make the engine linear on long runs (TODO item), then drop windowing for built-ins.'
