@@ -135,29 +135,21 @@ char *replace_all_matches(regex_t *pattern, const char *input, size_t in_len,
     return output;
 }
 
-/* Look up the i-th entry of the enable_bits Array. Out-of-bounds → 0 (skip). */
-static inline int enable_bit(VALUE rb_enable_bits, long i) {
-    if (i < 0 || i >= RARRAY_LEN(rb_enable_bits)) return 0;
-    VALUE v = rb_ary_entry(rb_enable_bits, i);
-    return RTEST(v) && NUM2INT(v) != 0;
+long enable_bits_count(VALUE rb_enable_bits) {
+    long alen = RARRAY_LEN(rb_enable_bits);
+    return alen > NUM_PATTERNS ? alen : NUM_PATTERNS;
 }
 
-/* Copy the first NUM_PATTERNS entries of the enable_bits Array into a C int[].
- * Only the built-in slice is needed: the v19 engine runs built-ins only; custom
- * patterns are gated separately in the glibc loop. Caller frees. */
-static int *builtin_enable_bits(VALUE rb_enable_bits) {
-    int *bits = (int *)malloc((size_t)NUM_PATTERNS * sizeof(int));
-    if (!bits) return NULL;
+/* Copy the enable_bits Array into bits[0..n) (missing entries 0), so nothing
+ * reads the Array once the custom-pattern mutex is held: NUM2INT can raise or
+ * call a user's #to_int. Callers allocate `bits` with ALLOCV_N, which the GC
+ * reclaims if that raise happens. */
+void copy_enable_bits(VALUE rb_enable_bits, int *bits, long n) {
     long alen = RARRAY_LEN(rb_enable_bits);
-    for (int i = 0; i < NUM_PATTERNS; i++) {
-        if (i < alen) {
-            VALUE v = rb_ary_entry(rb_enable_bits, i);
-            bits[i] = (RTEST(v) && NUM2INT(v) != 0) ? 1 : 0;
-        } else {
-            bits[i] = 0;
-        }
+    for (long i = 0; i < n; i++) {
+        VALUE v = i < alen ? rb_ary_entry(rb_enable_bits, i) : Qnil;
+        bits[i] = (RTEST(v) && NUM2INT(v) != 0) ? 1 : 0;
     }
-    return bits;
 }
 
 /* Redact the built-in patterns from `input` (len bytes) with the v19 engine,
@@ -250,6 +242,36 @@ static char *redact_builtins_maybe_nogvl(const char *input, size_t in_len,
     return a.result;
 }
 
+typedef struct {
+    const int   *bits;
+    long         n_bits;
+    int          ph_mode;
+    const char  *ph_str_plain;
+    char        *working;
+    size_t       work_len;
+} customs_pass_t;
+
+/* Runs under the custom-pattern mutex: plain C only. On allocation failure
+ * `working` is left NULL for the caller to raise on after unlocking. */
+static VALUE redact_customs_locked(VALUE p) {
+    customs_pass_t *a = (customs_pass_t *)p;
+    placeholder_t ph;
+    ph.mode = a->ph_mode;
+    for (int i = 0; i < custom_count; i++) {
+        long bit = NUM_PATTERNS + i;
+        if (bit >= a->n_bits || !a->bits[bit]) continue;
+        ph.str = (a->ph_mode == PLACEHOLDER_MODE_PLAIN)
+                     ? a->ph_str_plain
+                     : tag_name_for_bit(custom_patterns[i].tag);
+        char *result = replace_all_matches(&custom_patterns[i].compiled, a->working, a->work_len,
+                                           custom_patterns[i].boundary, &ph, &a->work_len);
+        free(a->working);
+        a->working = result;
+        if (!result) break;
+    }
+    return Qnil;
+}
+
 VALUE rb_data_redactor_redact(VALUE self, VALUE rb_text,
                               VALUE rb_ph_mode, VALUE rb_ph_str,
                               VALUE rb_enable_bits) {
@@ -260,40 +282,34 @@ VALUE rb_data_redactor_redact(VALUE self, VALUE rb_text,
     int ph_mode = NUM2INT(rb_ph_mode);
     const char *ph_str_plain = StringValueCStr(rb_ph_str);
 
+    VALUE bits_store;
+    long n_bits = enable_bits_count(rb_enable_bits);
+    int *bits = ALLOCV_N(int, bits_store, n_bits);
+    copy_enable_bits(rb_enable_bits, bits, n_bits);
+
     const char *input = RSTRING_PTR(rb_text);
     size_t in_len = (size_t)RSTRING_LEN(rb_text);
 
     /* Stage 1: built-ins through the fast v19 engine (single pass, resolved to
      * earlier-index-wins). */
-    int *bits = builtin_enable_bits(rb_enable_bits);
-    if (!bits) rb_raise(rb_eNoMemError, "enable_bits allocation failed");
     size_t work_len = 0;
     char *working = redact_builtins_maybe_nogvl(input, in_len, bits, ph_mode, ph_str_plain, &work_len);
-    free(bits);
-    if (!working) rb_raise(rb_eNoMemError, "built-in redaction allocation failed");
+    if (!working) {
+        ALLOCV_END(bits_store);
+        rb_raise(rb_eNoMemError, "built-in redaction allocation failed");
+    }
 
     /* Stage 2: custom patterns through the glibc regexec path, on the buffer the
      * built-ins already rewrote — preserving the sequential built-ins→customs
      * order and full UTF-8 matching for user regex (see Gap 2 hybrid split). The
      * "[REDACTED…]" placeholders introduce none of any custom pattern's literals
      * incidentally beyond what today already did. */
-    placeholder_t ph;
-    ph.mode = ph_mode;
-    custom_patterns_lock();
-    int oom = 0;
-    for (int i = 0; i < custom_count; i++) {
-        if (!enable_bit(rb_enable_bits, NUM_PATTERNS + i)) continue;
-        ph.str = (ph_mode == PLACEHOLDER_MODE_PLAIN)
-                     ? ph_str_plain
-                     : tag_name_for_bit(custom_patterns[i].tag);
-        char *result = replace_all_matches(&custom_patterns[i].compiled, working, work_len,
-                                           custom_patterns[i].boundary, &ph, &work_len);
-        free(working);
-        if (!result) { working = NULL; oom = 1; break; }
-        working = result;
-    }
-    custom_patterns_unlock();
-    if (oom) rb_raise(rb_eNoMemError, "replace_all_matches allocation failed (custom)");
+    customs_pass_t pass = { bits, n_bits, ph_mode, ph_str_plain, working, work_len };
+    custom_patterns_with_lock(redact_customs_locked, (VALUE)&pass);
+    ALLOCV_END(bits_store);
+    working  = pass.working;
+    work_len = pass.work_len;
+    if (!working) rb_raise(rb_eNoMemError, "replace_all_matches allocation failed (custom)");
 
     VALUE rb_result = rb_str_new(working, (long)work_len);
     free(working);

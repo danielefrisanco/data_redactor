@@ -64,4 +64,56 @@ RSpec.describe DataRedactor do
       expect(errors).to be_empty
     end
   end
+
+  describe "custom-pattern mutex after a raise" do
+    # A raise that escapes while the C mutex is held leaves it locked, and the
+    # next call then blocks in pthread_mutex_lock holding the GVL: the whole VM
+    # freezes, Timeout included. So each case runs in a child process that the
+    # parent kills if it hasn't finished in time.
+    CHILD_TIMEOUT = 15
+
+    def run_child(script)
+      lib = File.expand_path("../lib", __dir__)
+      reader, writer = IO.pipe
+      pid = Process.spawn(RbConfig.ruby, "-I", lib, "-e", script, out: writer, err: writer)
+      writer.close
+      output = Thread.new { reader.read }
+      status = nil
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + CHILD_TIMEOUT
+      until (status = Process.wait2(pid, Process::WNOHANG)&.last)
+        if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+          Process.kill(:KILL, pid)
+          Process.wait(pid)
+          return [:timeout, output.value]
+        end
+        sleep 0.05
+      end
+      [status.success? ? :ok : :failed, output.value]
+    end
+
+    def raise_then_redact(call)
+      <<~RUBY
+        require "data_redactor"
+        DataRedactor.add_pattern(name: "order_id", regex: "ORD-[0-9]{6}")
+        bits = Array.new(DataRedactor::BUILTIN_PATTERN_NAMES.length, 1) + ["not an integer"]
+        begin
+          #{call}
+          abort "expected a TypeError from the non-integer enable bit"
+        rescue TypeError
+        end
+        print DataRedactor.redact("id ORD-123456 end")
+      RUBY
+    end
+
+    it "redact still returns after _redact raised on a non-integer enable bit" do
+      result, output = run_child(raise_then_redact(
+        'DataRedactor._redact("ORD-123456", DataRedactor::PH_MODE_PLAIN, "[REDACTED]", bits)'))
+      expect([result, output]).to eq([:ok, "id [REDACTED] end"])
+    end
+
+    it "redact still returns after _scan raised on a non-integer enable bit" do
+      result, output = run_child(raise_then_redact('DataRedactor._scan("ORD-123456", bits)'))
+      expect([result, output]).to eq([:ok, "id [REDACTED] end"])
+    end
+  end
 end

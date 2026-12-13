@@ -26,6 +26,13 @@ extern int custom_cap;
 void custom_patterns_lock(void);
 void custom_patterns_unlock(void);
 
+/* Run body(arg) with the mutex held, unlocking through rb_ensure. The ensure is
+ * only a backstop: body must still make no Ruby API call. A raise would be
+ * caught, but any call that lets another thread take the GVL would let it
+ * block in pthread_mutex_lock while holding the GVL, so the holder could never
+ * run again to unlock. */
+VALUE custom_patterns_with_lock(VALUE (*body)(VALUE), VALUE arg);
+
 VALUE rb_add_pattern(VALUE self, VALUE rb_name, VALUE rb_source,
                      VALUE rb_tag_bit, VALUE rb_boundary);
 VALUE rb_remove_pattern(VALUE self, VALUE rb_name);

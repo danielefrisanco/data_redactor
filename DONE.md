@@ -180,6 +180,27 @@ rewrite needed.
   per-Ractor storage instead of `__thread` (no second refactor needed — the shape
   already allows it), and the remaining `mm_scan` scratch (NFA lists) would move
   too. Tracked under TODO §"Widen the GVL-free region" / Ractors.
+- **No Ruby API under the custom-pattern mutex (0.18.1, `fix/002-fix-deadlock-when-a-raise-escapes-the-cu`; C audit finding 1).**
+  0.12.0 kept the *writers'* critical sections `rb_raise`-free but not the
+  readers'. `_redact` and `_scan` read `enable_bits` with `NUM2INT` per custom
+  pattern, `_scan` built each custom match's hash, and `_custom_patterns`, which
+  `build_enable_bits` calls on every public `redact`/`scan`, built its whole result,
+  all with the raw pthread mutex held. A raise longjmped past the unlock, and the
+  next caller blocked in `pthread_mutex_lock` *holding the GVL*, so no thread ran
+  again and `Timeout` couldn't fire. A raise isn't the only hazard: any Ruby call
+  that lets another thread take the GVL deadlocks the same way. So `rb_ensure`
+  (`custom_patterns_with_lock`) is only the backstop, and the real fix is that the
+  locked bodies are plain C. `copy_enable_bits` copies the whole array into an
+  `ALLOCV_N` buffer before locking (GC-owned, so a raising `#to_int` leaks
+  nothing), and also runs before `RSTRING_PTR`, because `#to_int` is user code.
+  `scan` records custom hits as offsets into one byte arena, because the working
+  buffer is rewritten and a pattern's name can be freed once the lock drops, and
+  builds the hashes after unlocking. `_custom_patterns` `strdup`s a snapshot.
+  Specs run each case in a child process killed after 15 s, since the old failure
+  freezes the parent too. Both hang on the old engine. A new multi-pattern
+  `scan` spec gives the same output on the old engine and the new one. The audit's
+  "fuse `scan`'s two `regexec` loops" is still open: it touches the same code, but
+  it is a performance change, not part of this fix.
 
 ---
 

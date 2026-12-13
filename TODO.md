@@ -70,21 +70,6 @@ CI logs cross 64 KB on essentially every invocation, which would turn a latent
 library edge case into the CLI's normal path. Also the general form of the
 streaming API (#8).
 
-### 🔴 BUG — raise under the custom-pattern mutex deadlocks the process
-**Reproduced 2026-09-18 against 0.18.0** (C audit finding 1, see
-[docs/c_extension_audit_2026-09-18.md](docs/c_extension_audit_2026-09-18.md)).
-`redact.c` calls `NUM2INT`/`rb_ary_entry` and `scan.c` calls
-`rb_hash_new`/`rb_str_new`/`rb_ary_push` while holding the raw pthread mutex. A
-raise longjmps past the unlock, so the next `redact`/`scan` on any thread blocks in
-`pthread_mutex_lock` while holding the GVL and the whole process freezes. `Timeout`
-can't fire. Triggered by a non-integer in `_redact`'s `enable_bits`, and through the
-public API by `NoMemoryError` in `scan`.
-
-**Fix:** no Ruby API calls under the lock. Copy all of `enable_bits` into a C
-`int[]` before locking. In `scan`, collect custom matches into a C array under the
-lock and build the hashes after unlocking. Wrap the locked region in `rb_ensure` as
-a backstop. Spec: raise inside `_redact`, then check that a later `redact` returns.
-
 ### C audit — hardening & cleanup (findings 4–12)
 Details and line references are in the audit doc. None of these change output on
 healthy input.
@@ -96,8 +81,9 @@ healthy input.
   Under an ISO-8859-1 locale a UTF-8 lead byte counts as alnum, which can split a
   multibyte char. Use an ASCII-only helper that matches the `[^0-9A-Za-z]` wrapper.
 - **`scan` runs each custom pattern's `regexec` loop twice** (once to collect
-  matches, once in `replace_all_matches`). Fuse the two loops, which is the same
-  restructure as the mutex fix. `working_to_orig` can then walk `ev[]`
+  matches, once in `replace_all_matches`). Fuse the two loops in
+  `scan_customs_locked`; the result must stay free of Ruby API calls, since it runs
+  under the custom-pattern mutex. `working_to_orig` can then walk `ev[]`
   incrementally instead of O(n) per match.
 - **`compute_first_set` fixed 2048-entry stack**: it pushes before the `seen`
   check, so the bound is `2n+1`, and `jwt` is 1518 insts. It's safe today only

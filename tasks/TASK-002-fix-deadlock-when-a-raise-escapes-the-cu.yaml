@@ -1,11 +1,11 @@
 id: TASK-002
 title: Fix deadlock when a raise escapes the custom-pattern mutex
 type: fix
-status: todo
+status: done
 priority: high
 created: '2026-10-06'
-updated: '2026-10-06'
-branch: null
+updated: '2026-12-13'
+branch: fix/002-fix-deadlock-when-a-raise-escapes-the-cu
 depends_on: []
 context: 'TODO.md → Engine & correctness → "🔴 BUG — raise under the custom-pattern mutex deadlocks the
   process".
@@ -37,5 +37,19 @@ acceptance_criteria:
 - 'Spec: a raise inside `_redact` (non-integer in enable_bits) is followed by a `redact` call that returns
   instead of hanging'
 - CHANGELOG.md has a Fixed entry under [Unreleased], and the TODO.md item has moved to DONE.md
+- 'rb_custom_patterns (custom_patterns.c) also makes no Ruby API call while the mutex is held: it copies
+  each pattern into C under the lock and builds the hashes after unlocking'
 plan: []
-notes: []
+notes:
+- at: 2026-12-13 10:32
+  text: started on fix/002-fix-deadlock-when-a-raise-escapes-the-cu
+- at: 2026-12-13 10:33
+  text: 'ANSWER: also fix rb_custom_patterns, which builds hashes under the lock and runs on every redact/scan
+    via build_enable_bits → include it in TASK-002 (criterion added)'
+- at: 2026-12-13 10:44
+  text: 'REVIEW: PASS — all 7 criteria met; non-blocking: scan leaks its C buffers if NoMemoryError hits
+    while building hashes after unlock (pre-existing class of leak)'
+- at: 2026-12-13 10:44
+  text: done — both raise-then-redact specs hang on the old engine and pass on the fix (child process,
+    15 s kill); multi-pattern scan spec gives identical output on main's engine; bundle exec rake 431/0.
+    User to push fix/002-fix-deadlock-when-a-raise-escapes-the-cu and open the PR.
