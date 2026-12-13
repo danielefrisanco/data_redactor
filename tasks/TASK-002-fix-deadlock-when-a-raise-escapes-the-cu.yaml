@@ -1,7 +1,7 @@
 id: TASK-002
 title: Fix deadlock when a raise escapes the custom-pattern mutex
 type: fix
-status: in_progress
+status: done
 priority: high
 created: '2026-10-06'
 updated: '2026-12-13'
@@ -46,3 +46,10 @@ notes:
 - at: 2026-12-13 10:33
   text: 'ANSWER: also fix rb_custom_patterns, which builds hashes under the lock and runs on every redact/scan
     via build_enable_bits → include it in TASK-002 (criterion added)'
+- at: 2026-12-13 10:44
+  text: 'REVIEW: PASS — all 7 criteria met; non-blocking: scan leaks its C buffers if NoMemoryError hits
+    while building hashes after unlock (pre-existing class of leak)'
+- at: 2026-12-13 10:44
+  text: done — both raise-then-redact specs hang on the old engine and pass on the fix (child process,
+    15 s kill); multi-pattern scan spec gives identical output on main's engine; bundle exec rake 431/0.
+    User to push fix/002-fix-deadlock-when-a-raise-escapes-the-cu and open the PR.
