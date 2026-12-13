@@ -101,6 +101,32 @@ serve both neighbours" below).
   joins three tokens of each of the 14 shapes that win resolution with `" "`, `","`
   and `"\n"`, and checks name, tag and offset. 41 of its 46 examples fail on the
   old engine.
+- **Overlapping windows for large inputs (0.18.1, `fix/001-fix-chunk-boundaries-leaking-unredacted`).**
+  Inputs over 64 KB were cut into disjoint chunks (at the last `\n`, else at
+  exactly 64 KB) and each was scanned alone. Scoping on 2026-12-13 measured what
+  the 2026-08-08 repro only suggested. Every cut leaked, the last one included: 4
+  of 4 planted secrets survived a 5-chunk input, for both cut types, and a key
+  split anywhere from 1 to 19 bytes in leaked. A hard mid-line cut exposed every
+  pattern. A newline cut exposed the two whose match can hold a `\n`
+  (`keyname_anchored_secret`'s `[[:space:]]*`, `microsoft_teams_webhook`'s
+  `[^/ ]+`). Chunking itself has to stay: the engine is quadratic on a long
+  alphanumeric run (64 KB of `x` takes 8 s), so a whole-input pass is not an
+  option. The fix is a commit limit in C (`_redact_window`, `_scan_window`). Each
+  window is scanned whole, but only matches starting before the limit are applied,
+  and the next window starts where they end. The limit sits `CHUNK_OVERLAP` (1 KB,
+  more than the longest bounded match, jwt at 773 bytes) before the window end,
+  moved back to just after nearby whitespace so the next window starts on a token
+  boundary. Custom patterns run after the built-ins on the rewritten buffer, so
+  the limit is carried through each custom pass (`cut_t`). The bytes past it stay
+  original, which means a custom match straddling it moves it forward by exactly
+  that many input bytes. Eight built-ins and every custom pattern are unbounded,
+  so no fixed overlap covers them. A match that reaches the window end may have
+  been cut short, so the window doubles and the pass repeats. Left open: an
+  unbounded match longer than the overlap that the window cannot see at all, such
+  as an email whose `@` lies past the window end. A Ruby-only fix was rejected
+  because it scans each window twice. Re-scanning costs about 1.5%, and 256 KB
+  takes the same time as one whole pass. Of the 11 new specs, 10 fail on the old
+  code; the commit-limit sweep has no counterpart there.
 - **Ship hygiene.** 256-example rspec suite green against the new engine;
   `extconf.rb` builds with no new dependency on glibc + musl/Alpine; end-to-end
   bench: 1 MB log **0.87 → 7.27 i/s** (~8.4× throughput; from 4× slower than pure

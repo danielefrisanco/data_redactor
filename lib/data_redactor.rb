@@ -77,13 +77,20 @@ module DataRedactor
   PLACEHOLDER_DEFAULT = "[REDACTED]"
 
   # @api private
-  # Inputs larger than this (bytes) are split into newline-bounded chunks before
-  # being handed to the C engine. Bounds the per-call O(N) cost glibc regexec
-  # pays for state-log allocation, turning total redaction cost from O(N²) (one
-  # giant pass) into O(N × CHUNK_SIZE) (many bounded passes). 64 KB is a
+  # Inputs larger than this (bytes) are walked in overlapping windows of this
+  # size before being handed to the C engine. Bounds the per-call O(N) cost
+  # glibc regexec pays for state-log allocation, turning total redaction cost
+  # from O(N²) (one giant pass) into O(N × CHUNK_SIZE) (many bounded passes). 64 KB is a
   # compromise: small enough to keep per-call cost low, large enough that
   # typical log/JSON inputs use few chunks. See option G in TODO.md.
   CHUNK_SIZE = 64 * 1024
+
+  # @api private
+  # Bytes each window re-scans from the next one's start, so a match cut by a
+  # window end is found whole. Must cover the longest bounded built-in match
+  # (jwt, 773 bytes). A longer match the window sees cut short at its end makes
+  # the window grow (see {_each_window}).
+  CHUNK_OVERLAP = 1024
 
   module_function
 
@@ -149,7 +156,7 @@ module DataRedactor
     # Defer to the C layer's TypeError for non-Strings; only chunk if the input
     # is a String big enough to benefit (avoid bytesize on non-Strings).
     if text.is_a?(String) && text.bytesize > CHUNK_SIZE
-      return _chunk_bytes(text).map { |c| _redact(c, ph_mode, ph_str, enable_bits) }.join
+      return _chunked_redact(text, ph_mode, ph_str, enable_bits)
     end
     _redact(text, ph_mode, ph_str, enable_bits)
   end
@@ -549,40 +556,23 @@ module DataRedactor
   end
 
   # @api private
-  # Split +text+ into byte-bounded chunks for the chunked redact/scan path.
-  # Chunks end at a +\n+ when possible so no match straddles a boundary; if a
-  # single line exceeds {CHUNK_SIZE} (rare in real inputs), it becomes one
-  # oversized chunk and pays the per-pattern O(N) cost — documented limitation.
-  # Returns an Array of byte-Strings whose concatenation equals +text+ exactly
-  # (including the original newline separators).
+  # Chunked variant of +_redact+ for inputs over {CHUNK_SIZE}.
   #
   # @param text [String]
-  # @return [Array<String>]
-  def _chunk_bytes(text)
-    chunks = []
-    pos = 0
-    len = text.bytesize
-    while pos < len
-      remaining = len - pos
-      if remaining <= CHUNK_SIZE
-        chunks << text.byteslice(pos, remaining)
-        break
-      end
-      # Find the last \n in [pos, pos+CHUNK_SIZE). If none, chunk is one long
-      # line — take CHUNK_SIZE bytes as a fallback (boundary-split risk).
-      window = text.byteslice(pos, CHUNK_SIZE)
-      nl = window.rindex("\n")
-      take = nl ? nl + 1 : CHUNK_SIZE
-      chunks << text.byteslice(pos, take)
-      pos += take
-    end
-    chunks
+  # @param ph_mode [Integer]
+  # @param ph_str [String]
+  # @param enable_bits [Array<Integer>]
+  # @return [String]
+  def _chunked_redact(text, ph_mode, ph_str, enable_bits)
+    out = +""
+    pass = ->(window, limit) { _redact_window(window, ph_mode, ph_str, enable_bits, limit) }
+    _each_window(text, pass) { |part, _base| out << part }
+    out
   end
 
   # @api private
-  # Chunked variant of +_scan+: runs the C scanner on each chunk, then offsets
-  # each match's +:start+ by the chunk's base byte-position in the original
-  # input so the byteslice invariant holds end-to-end.
+  # Chunked variant of +_scan+: offsets each match's +:start+ by its window's
+  # byte position in +text+ so the byteslice invariant holds end-to-end.
   #
   # @param text [String]
   # @param enable_bits [Array<Integer>]
@@ -590,16 +580,62 @@ module DataRedactor
   def _chunked_scan(text, enable_bits)
     redacted = +""
     matches = []
-    base = 0
-    _chunk_bytes(text).each do |chunk|
-      part = _scan(chunk, enable_bits)
+    pass = ->(window, limit) { _scan_window(window, enable_bits, limit) }
+    _each_window(text, pass) do |part, base|
       redacted << part[:redacted]
       part[:matches].each do |m|
         m[:start] += base
         matches << m
       end
-      base += chunk.bytesize
     end
     { redacted: redacted, matches: matches }
+  end
+
+  # @api private
+  # Walk +text+ in overlapping windows of {CHUNK_SIZE} bytes. +pass+ is called
+  # with each window and a commit limit; it applies only the matches starting
+  # before the limit, but finds them with the whole window as context, and
+  # returns +[result, bytes_used]+. The next window starts at +bytes_used+, so
+  # every match has exactly one owner and a token cut by the window end is
+  # found whole by the next window.
+  #
+  # When the committed text reaches the window end, a match may run past it:
+  # the window doubles and the pass repeats.
+  #
+  # @param text [String]
+  # @param pass [Proc] +(window, limit) -> [result, bytes_used]+
+  # @yieldparam result [Object] the pass's result for one committed window
+  # @yieldparam base [Integer] that window's byte offset in +text+
+  # @return [void]
+  def _each_window(text, pass)
+    pos = 0
+    len = text.bytesize
+    size = CHUNK_SIZE
+    while pos < len
+      window = text.byteslice(pos, size)
+      last = pos + size >= len
+      result, used = pass.call(window, last ? window.bytesize : _commit_limit(window))
+      if !last && used == window.bytesize
+        size *= 2
+        next
+      end
+      yield result, pos
+      pos += used
+      size = CHUNK_SIZE
+    end
+  end
+
+  # @api private
+  # Commit limit for a window that is not the last: at least {CHUNK_OVERLAP}
+  # bytes before its end, moved back to just after a whitespace byte when one is
+  # near, so the next window starts on a real token boundary.
+  #
+  # @param window [String]
+  # @return [Integer]
+  def _commit_limit(window)
+    limit = window.bytesize - CHUNK_OVERLAP
+    near = window.byteslice(limit - CHUNK_OVERLAP, CHUNK_OVERLAP).b
+    sep = near.rindex(/[[:space:]]/n)
+    sep ? limit - CHUNK_OVERLAP + sep + 1 : limit
   end
 end

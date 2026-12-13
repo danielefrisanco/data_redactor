@@ -14,6 +14,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `{:password=>"[REDACTED]"}`. String keys (`{"password"=>"…"}`) are not matched.
 
 ### Fixed
+- **Inputs over 64 KB no longer leak a secret cut by a chunk boundary.** `redact`
+  and `scan` split large inputs into 64 KB chunks and scanned each on its own, so
+  a token straddling a cut came out in the clear at every cut. A long single line
+  was cut mid-token (`AKIAIO` | `SFODNN7EXAMPLE` → full AWS key emitted), and even
+  a newline-aligned cut separated `password:` from a value on the next line. Large
+  inputs are now walked in windows that overlap by 1 KB: each window sees the
+  whole token, and each match belongs to the window it starts in, so `scan`
+  reports it once. A match that runs past a window's end grows the window. Output
+  matches a single whole-input pass, and speed is unchanged.
 - **Embedded NUL bytes no longer truncate the output.** `redact` and `scan`
   built their result as a C string, so everything after the first `\0` was
   dropped, including any secret in it: `redact("before\0after AKIA… tail")`

@@ -41,6 +41,8 @@ void Init_data_redactor(void) {
     VALUE mDataRedactor = rb_define_module("DataRedactor");
     rb_define_module_function(mDataRedactor, "_redact",                rb_data_redactor_redact,    4);
     rb_define_module_function(mDataRedactor, "_scan",                  rb_data_redactor_scan,      2);
+    rb_define_module_function(mDataRedactor, "_redact_window",         rb_data_redactor_redact_window, 5);
+    rb_define_module_function(mDataRedactor, "_scan_window",           rb_data_redactor_scan_window,   3);
     /* Note: _redact(text, ph_mode, ph_str, enable_bits) and _scan(text, enable_bits). */
     rb_define_module_function(mDataRedactor, "_add_pattern",           rb_add_pattern,             4);
     rb_define_module_function(mDataRedactor, "_remove_pattern",        rb_remove_pattern,          1);

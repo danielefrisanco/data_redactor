@@ -106,6 +106,6 @@ RSpec.describe DataRedactor do
   end
 
   # Inputs larger than DataRedactor::CHUNK_SIZE take a different Ruby code path
-  # that splits the input on newlines and runs the C engine per chunk. The
-  # observable behaviour must be identical to the single-shot path.
+  # that walks the input in overlapping windows and runs the C engine per window.
+  # The observable behaviour must be identical to the single-shot path.
 end
