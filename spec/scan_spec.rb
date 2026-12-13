@@ -129,5 +129,26 @@ RSpec.describe DataRedactor do
       expect(result[:matches].map { |m| m[:name] }).to contain_exactly("aws_access_key_id", "emp_id")
       DataRedactor.clear_custom_patterns!
     end
+
+    it "reports several hits from several custom patterns, in pattern then position order" do
+      DataRedactor.clear_custom_patterns!
+      DataRedactor.add_pattern(name: "emp_id", regex: "EMP-[0-9]{6}")
+      DataRedactor.add_pattern(name: "ticket", regex: "TCK[0-9]{4}", tag: :other, boundary: true)
+      input = "TCK1111 EMP-000001 #{aws} TCK2222,EMP-000002 xTCK3333"
+      result = DataRedactor.scan(input)
+      customs = result[:matches].reject { |m| m[:name] == "aws_access_key_id" }
+      expect(customs.map { |m| [m[:name], m[:tag], m[:value]] }).to eq([
+        ["emp_id", :custom, "EMP-000001"],
+        ["emp_id", :custom, "EMP-000002"],
+        ["ticket", :other,  "TCK1111"],
+        ["ticket", :other,  "TCK2222"],
+      ])
+      customs.each do |m|
+        expect(input.byteslice(m[:start], m[:length])).to eq(m[:value])
+      end
+      expect(result[:redacted]).to eq(
+        "[REDACTED] [REDACTED] [REDACTED] [REDACTED],[REDACTED] xTCK3333")
+      DataRedactor.clear_custom_patterns!
+    end
   end
 end

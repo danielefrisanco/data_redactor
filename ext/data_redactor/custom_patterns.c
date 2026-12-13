@@ -18,6 +18,16 @@ static pthread_mutex_t custom_mutex = PTHREAD_MUTEX_INITIALIZER;
 void custom_patterns_lock(void)   { pthread_mutex_lock(&custom_mutex); }
 void custom_patterns_unlock(void) { pthread_mutex_unlock(&custom_mutex); }
 
+static VALUE unlock_after_body(VALUE unused) {
+    custom_patterns_unlock();
+    return Qnil;
+}
+
+VALUE custom_patterns_with_lock(VALUE (*body)(VALUE), VALUE arg) {
+    custom_patterns_lock();
+    return rb_ensure(body, arg, unlock_after_body, Qnil);
+}
+
 static int find_custom_by_name(const char *name) {
     for (int i = 0; i < custom_count; i++) {
         if (strcmp(custom_patterns[i].name, name) == 0) return i;
@@ -142,17 +152,62 @@ VALUE rb_clear_custom_patterns(VALUE self) {
     return Qnil;
 }
 
-VALUE rb_custom_patterns(VALUE self) {
-    custom_patterns_lock();
-    VALUE arr = rb_ary_new_capa(custom_count);
+typedef struct {
+    char *name;
+    char *source;
+    int   tag;
+    int   boundary;
+} pattern_copy_t;
+
+typedef struct {
+    pattern_copy_t *copies;
+    int             count;
+    int             oom;
+} patterns_snapshot_t;
+
+/* Runs under the mutex: plain C only. The copies outlive the lock, so a
+ * remove_pattern on another thread can't free a name we still have to read. */
+static VALUE snapshot_custom_patterns(VALUE p) {
+    patterns_snapshot_t *s = (patterns_snapshot_t *)p;
+    if (custom_count == 0) return Qnil;
+    s->copies = (pattern_copy_t *)calloc((size_t)custom_count, sizeof(pattern_copy_t));
+    if (!s->copies) { s->oom = 1; return Qnil; }
     for (int i = 0; i < custom_count; i++) {
+        pattern_copy_t *c = &s->copies[s->count++];
+        c->name     = strdup(custom_patterns[i].name);
+        c->source   = strdup(custom_patterns[i].source);
+        c->tag      = custom_patterns[i].tag;
+        c->boundary = custom_patterns[i].boundary;
+        if (!c->name || !c->source) { s->oom = 1; break; }
+    }
+    return Qnil;
+}
+
+static void free_snapshot(patterns_snapshot_t *s) {
+    for (int i = 0; i < s->count; i++) {
+        free(s->copies[i].name);
+        free(s->copies[i].source);
+    }
+    free(s->copies);
+}
+
+VALUE rb_custom_patterns(VALUE self) {
+    patterns_snapshot_t s = { NULL, 0, 0 };
+    custom_patterns_with_lock(snapshot_custom_patterns, (VALUE)&s);
+    if (s.oom) {
+        free_snapshot(&s);
+        rb_raise(rb_eNoMemError, "custom_patterns snapshot allocation failed");
+    }
+
+    VALUE arr = rb_ary_new_capa(s.count);
+    for (int i = 0; i < s.count; i++) {
         VALUE h = rb_hash_new();
-        rb_hash_aset(h, ID2SYM(rb_intern("name")),     rb_str_new_cstr(custom_patterns[i].name));
-        rb_hash_aset(h, ID2SYM(rb_intern("source")),   rb_str_new_cstr(custom_patterns[i].source));
-        rb_hash_aset(h, ID2SYM(rb_intern("tag_bit")),  INT2NUM(custom_patterns[i].tag));
-        rb_hash_aset(h, ID2SYM(rb_intern("boundary")), custom_patterns[i].boundary ? Qtrue : Qfalse);
+        rb_hash_aset(h, ID2SYM(rb_intern("name")),     rb_str_new_cstr(s.copies[i].name));
+        rb_hash_aset(h, ID2SYM(rb_intern("source")),   rb_str_new_cstr(s.copies[i].source));
+        rb_hash_aset(h, ID2SYM(rb_intern("tag_bit")),  INT2NUM(s.copies[i].tag));
+        rb_hash_aset(h, ID2SYM(rb_intern("boundary")), s.copies[i].boundary ? Qtrue : Qfalse);
         rb_ary_push(arr, h);
     }
-    custom_patterns_unlock();
+    free_snapshot(&s);
     return arr;
 }

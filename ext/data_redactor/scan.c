@@ -9,12 +9,7 @@
 #include <string.h>
 #include <stdlib.h>
 
-/* Look up the i-th entry of the enable_bits Array. Out-of-bounds → 0 (skip). */
-static inline int scan_enable_bit(VALUE rb_enable_bits, long i) {
-    if (i < 0 || i >= RARRAY_LEN(rb_enable_bits)) return 0;
-    VALUE v = rb_ary_entry(rb_enable_bits, i);
-    return RTEST(v) && NUM2INT(v) != 0;
-}
+static const placeholder_t ph_plain = { PLACEHOLDER_MODE_PLAIN, "[REDACTED]" };
 
 /*
  * Map a working-buffer position (after built-in redaction) back to the
@@ -45,32 +40,136 @@ static long working_to_orig(long wpos, const mm_match_t *ev, size_t n,
     return cum_orig + (wpos - cum_work);
 }
 
+/* One custom-pattern match, recorded under the mutex. Strings live in the
+ * pass's byte arena, because the working buffer they came from is rewritten
+ * and the pattern's name may be freed once the lock is released. */
+typedef struct {
+    int    tag;
+    size_t name_off;   /* NUL-terminated */
+    size_t value_off;
+    size_t value_len;
+    long   start;
+} custom_hit_t;
+
+typedef struct {
+    const int        *bits;
+    long              n_bits;
+    const mm_match_t *ev;
+    size_t            n_ev;
+    size_t            ph_len;
+    char             *working;
+    size_t            work_len;
+    custom_hit_t     *hits;
+    size_t            n_hits, hits_cap;
+    char             *arena;
+    size_t            arena_len, arena_cap;
+    int               oom;
+} scan_customs_t;
+
+static int arena_append(scan_customs_t *s, const char *bytes, size_t len, size_t *off) {
+    if (s->arena_len + len > s->arena_cap) {
+        size_t cap = s->arena_cap ? s->arena_cap : 256;
+        while (cap < s->arena_len + len) cap *= 2;
+        char *grown = (char *)realloc(s->arena, cap);
+        if (!grown) return 0;
+        s->arena = grown;
+        s->arena_cap = cap;
+    }
+    memcpy(s->arena + s->arena_len, bytes, len);
+    *off = s->arena_len;
+    s->arena_len += len;
+    return 1;
+}
+
+static custom_hit_t *push_hit(scan_customs_t *s) {
+    if (s->n_hits == s->hits_cap) {
+        size_t cap = s->hits_cap ? s->hits_cap * 2 : 16;
+        custom_hit_t *grown = (custom_hit_t *)realloc(s->hits, cap * sizeof(custom_hit_t));
+        if (!grown) return NULL;
+        s->hits = grown;
+        s->hits_cap = cap;
+    }
+    return &s->hits[s->n_hits++];
+}
+
+/* Record every match of custom pattern i in the working buffer, one
+ * NUL-delimited segment at a time as in replace_all_matches. Returns 0 on
+ * allocation failure. */
+static int collect_custom_hits(scan_customs_t *s, int i) {
+    const custom_pattern_t *cp = &custom_patterns[i];
+    const char *seg = s->working;
+    const char *work_end = s->working + s->work_len;
+    size_t name_off = 0;
+    int have_name = 0;
+    for (;;) {
+        const char *cur_ptr = seg;
+        regmatch_t  m[4];
+        while (regexec(&cp->compiled, cur_ptr, 4, m, 0) == 0) {
+            regoff_t fso = m[0].rm_so, feo = m[0].rm_eo;
+            if (fso < 0 || feo < fso) break;
+
+            regoff_t cso = fso, ceo = feo;
+            if (cp->boundary) {
+                if (m[1].rm_so >= 0 && m[1].rm_eo > m[1].rm_so) cso = m[1].rm_eo;
+                if (m[3].rm_so >= 0 && m[3].rm_eo > m[3].rm_so) ceo = m[3].rm_so;
+            }
+
+            if (!have_name) {
+                if (!arena_append(s, cp->name, strlen(cp->name) + 1, &name_off)) return 0;
+                have_name = 1;
+            }
+            custom_hit_t *hit = push_hit(s);
+            if (!hit) return 0;
+            hit->tag       = cp->tag;
+            hit->name_off  = name_off;
+            hit->value_len = (size_t)(ceo - cso);
+            hit->start     = working_to_orig((long)(cur_ptr - s->working) + (long)cso,
+                                             s->ev, s->n_ev, s->ph_len);
+            if (!arena_append(s, cur_ptr + cso, hit->value_len, &hit->value_off)) return 0;
+
+            if (feo == fso) { if (*cur_ptr) cur_ptr++; else break; }
+            else cur_ptr += feo;
+        }
+        seg += strlen(seg);
+        if (seg >= work_end) break;
+        seg++;
+    }
+    return 1;
+}
+
+/* Runs under the custom-pattern mutex: plain C only. On allocation failure sets
+ * `oom` for the caller to raise on after unlocking. */
+static VALUE scan_customs_locked(VALUE p) {
+    scan_customs_t *s = (scan_customs_t *)p;
+    for (int i = 0; i < custom_count; i++) {
+        long bit = NUM_PATTERNS + i;
+        if (bit >= s->n_bits || !s->bits[bit]) continue;
+        if (!collect_custom_hits(s, i)) { s->oom = 1; break; }
+
+        char *next = replace_all_matches(&custom_patterns[i].compiled, s->working, s->work_len,
+                                         custom_patterns[i].boundary, &ph_plain, &s->work_len);
+        free(s->working);
+        s->working = next;
+        if (!next) { s->oom = 1; break; }
+    }
+    return Qnil;
+}
+
 VALUE rb_data_redactor_scan(VALUE self, VALUE rb_text, VALUE rb_enable_bits) {
     Check_Type(rb_text,        T_STRING);
     Check_Type(rb_enable_bits, T_ARRAY);
 
+    volatile VALUE bits_store = 0;
+    long n_bits;
+    int *bits = copy_enable_bits(rb_enable_bits, &bits_store, &n_bits);
+
     const char *input  = RSTRING_PTR(rb_text);
     size_t      in_len = (size_t)RSTRING_LEN(rb_text);
-
-    static const placeholder_t ph_plain = { PLACEHOLDER_MODE_PLAIN, "[REDACTED]" };
 
     /* ------------------------------------------------------------------ */
     /* Stage 1: built-ins through v19 (original-frame coords, no rewrite  */
     /* coordinate mapping needed).                                         */
     /* ------------------------------------------------------------------ */
-
-    /* Build enable-bits array for built-ins. */
-    int *bits = (int *)malloc((size_t)NUM_PATTERNS * sizeof(int));
-    if (!bits) rb_raise(rb_eNoMemError, "enable_bits allocation failed");
-    long alen = RARRAY_LEN(rb_enable_bits);
-    for (int i = 0; i < NUM_PATTERNS; i++) {
-        if (i < alen) {
-            VALUE v = rb_ary_entry(rb_enable_bits, i);
-            bits[i] = (RTEST(v) && NUM2INT(v) != 0) ? 1 : 0;
-        } else {
-            bits[i] = 0;
-        }
-    }
 
     /* Scan + resolve, growing buffer if needed. */
     size_t cap = in_len / 4 + 16;
@@ -78,13 +177,12 @@ VALUE rb_data_redactor_scan(VALUE self, VALUE rb_text, VALUE rb_enable_bits) {
     size_t n_ev;
     for (;;) {
         mm_match_t *grown = (mm_match_t *)realloc(ev, cap * sizeof(mm_match_t));
-        if (!grown) { free(ev); free(bits); rb_raise(rb_eNoMemError, "mm_scan alloc"); }
+        if (!grown) { free(ev); rb_free_tmp_buffer(&bits_store); rb_raise(rb_eNoMemError, "mm_scan alloc"); }
         ev = grown;
         n_ev = mm_scan(input, in_len, bits, (size_t)NUM_PATTERNS, ev, cap);
         if (n_ev < cap) break;
         cap *= 2;
     }
-    free(bits);
     n_ev = mm_resolve(ev, n_ev);
 
     /* Collect built-in match hashes. */
@@ -109,7 +207,7 @@ VALUE rb_data_redactor_scan(VALUE self, VALUE rb_text, VALUE rb_enable_bits) {
     size_t ph_len  = strlen(ph_plain.str); /* "[REDACTED]" = 10 */
     size_t out_cap = in_len + n_ev * ph_len + 1;
     char *working  = (char *)malloc(out_cap);
-    if (!working) { free(ev); rb_raise(rb_eNoMemError, "scan working buffer alloc"); }
+    if (!working) { free(ev); rb_free_tmp_buffer(&bits_store); rb_raise(rb_eNoMemError, "scan working buffer alloc"); }
 
     size_t out_len = 0, cur = 0;
     for (size_t i = 0; i < n_ev; i++) {
@@ -127,60 +225,35 @@ VALUE rb_data_redactor_scan(VALUE self, VALUE rb_text, VALUE rb_enable_bits) {
     /* Stage 2: custom patterns via glibc on the rewritten buffer.         */
     /* Original coords recovered via working_to_orig() using ev[].         */
     /* ------------------------------------------------------------------ */
-    custom_patterns_lock();
-    int oom = 0;
-    for (int i = 0; i < custom_count; i++) {
-        if (!scan_enable_bit(rb_enable_bits, NUM_PATTERNS + i)) continue;
-
-        /* One NUL-delimited segment at a time, as in replace_all_matches. */
-        const char *seg = working;
-        const char *work_end = working + work_len;
-        for (;;) {
-            const char *cur_ptr = seg;
-            regmatch_t  m[4];
-            while (regexec(&custom_patterns[i].compiled, cur_ptr, 4, m, 0) == 0) {
-                regoff_t fso = m[0].rm_so, feo = m[0].rm_eo;
-                if (fso < 0 || feo < fso) break;
-
-                regoff_t cso = fso, ceo = feo;
-                if (custom_patterns[i].boundary) {
-                    if (m[1].rm_so >= 0 && m[1].rm_eo > m[1].rm_so) cso = m[1].rm_eo;
-                    if (m[3].rm_so >= 0 && m[3].rm_eo > m[3].rm_so) ceo = m[3].rm_so;
-                }
-
-                long wpos_core  = (long)(cur_ptr - working) + (long)cso;
-                long orig_start = working_to_orig(wpos_core, ev, n_ev, ph_len);
-                long core_len   = (long)(ceo - cso);
-
-                VALUE h = rb_hash_new();
-                rb_hash_aset(h, ID2SYM(rb_intern("tag")),
-                             ID2SYM(rb_intern(tag_name_for_bit(custom_patterns[i].tag))));
-                rb_hash_aset(h, ID2SYM(rb_intern("name")),
-                             rb_str_new_cstr(custom_patterns[i].name));
-                rb_hash_aset(h, ID2SYM(rb_intern("value")),
-                             rb_str_new(cur_ptr + cso, (size_t)core_len));
-                rb_hash_aset(h, ID2SYM(rb_intern("start")),  LONG2NUM(orig_start));
-                rb_hash_aset(h, ID2SYM(rb_intern("length")), LONG2NUM(core_len));
-                rb_ary_push(matches_arr, h);
-
-                if (feo == fso) { if (*cur_ptr) cur_ptr++; else break; }
-                else cur_ptr += feo;
-            }
-            seg += strlen(seg);
-            if (seg >= work_end) break;
-            seg++;
-        }
-
-        char *next = replace_all_matches(&custom_patterns[i].compiled, working, work_len,
-                                         custom_patterns[i].boundary, &ph_plain, &work_len);
-        free(working);
-        if (!next) { working = NULL; oom = 1; break; }
-        working = next;
-    }
-    custom_patterns_unlock();
-    if (oom) { free(ev); rb_raise(rb_eNoMemError, "replace_all_matches failed in scan"); }
-
+    scan_customs_t pass = { bits, n_bits, ev, n_ev, ph_len, working, work_len,
+                            NULL, 0, 0, NULL, 0, 0, 0 };
+    custom_patterns_with_lock(scan_customs_locked, (VALUE)&pass);
+    rb_free_tmp_buffer(&bits_store);
     free(ev);
+    working  = pass.working;
+    work_len = pass.work_len;
+    if (pass.oom) {
+        free(working);
+        free(pass.hits);
+        free(pass.arena);
+        rb_raise(rb_eNoMemError, "custom-pattern pass allocation failed in scan");
+    }
+
+    for (size_t i = 0; i < pass.n_hits; i++) {
+        const custom_hit_t *hit = &pass.hits[i];
+        VALUE h = rb_hash_new();
+        rb_hash_aset(h, ID2SYM(rb_intern("tag")),
+                     ID2SYM(rb_intern(tag_name_for_bit(hit->tag))));
+        rb_hash_aset(h, ID2SYM(rb_intern("name")),
+                     rb_str_new_cstr(pass.arena + hit->name_off));
+        rb_hash_aset(h, ID2SYM(rb_intern("value")),
+                     rb_str_new(pass.arena + hit->value_off, (long)hit->value_len));
+        rb_hash_aset(h, ID2SYM(rb_intern("start")),  LONG2NUM(hit->start));
+        rb_hash_aset(h, ID2SYM(rb_intern("length")), LONG2NUM((long)hit->value_len));
+        rb_ary_push(matches_arr, h);
+    }
+    free(pass.hits);
+    free(pass.arena);
 
     VALUE result      = rb_hash_new();
     VALUE rb_redacted = rb_str_new(working, (long)work_len);

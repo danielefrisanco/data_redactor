@@ -27,6 +27,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   boundary for both neighbours, so CSV columns and ID-per-line dumps redact in
   full, each token with the tag it gets on its own. This deliberately departs from
   Ruby `gsub` semantics and only ever redacts more.
+- **A raise during `redact` or `scan` no longer freezes the process.** The C
+  extension read the `enable_bits` array, built `scan`'s match hashes and built
+  `custom_patterns`' result while holding the custom-pattern mutex. A raise there,
+  such as `NoMemoryError` or a non-integer enable bit, skipped the unlock, so the
+  next `redact` or `scan` on any thread blocked holding the GVL and the whole VM
+  hung, `Timeout` included. No Ruby API runs under the mutex any more: the enable
+  bits are copied before it is taken, matches are copied out and turned into Ruby
+  objects after it is released, and an `rb_ensure` unlocks it on any exit.
 - **Overlap resolution is linear, not quadratic.** Picking the final set of
   matches compared each candidate against every match already kept, so text dense
   with short tokens spent longer resolving than scanning (a 64 KB chunk of

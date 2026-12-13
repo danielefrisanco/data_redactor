@@ -23,6 +23,13 @@ char *replace_all_matches(regex_t *pattern, const char *input, size_t in_len,
                           size_t *out_len_p);
 
 /*
+ * Copy the enable_bits Array into a C int[] of max(len, NUM_PATTERNS) entries,
+ * before the custom-pattern mutex is taken. The buffer is owned by *store;
+ * release it with rb_free_tmp_buffer(store). Writes the entry count to *n_bits.
+ */
+int *copy_enable_bits(VALUE rb_enable_bits, volatile VALUE *store, long *n_bits);
+
+/*
  * DataRedactor._redact(text, ph_mode, ph_str, enable_bits) -> String
  *
  * `enable_bits` is an Array of Integers, one per pattern index. The first
