@@ -1,11 +1,11 @@
 id: TASK-005
 title: 'Spike: evaluate an RE2-style forward+reverse linear scan for the engine'
-type: chore
-status: todo
+type: spike
+status: in_progress
 priority: high
 created: '2026-12-13'
 updated: '2026-12-13'
-branch: null
+branch: spike/005-spike-evaluate-an-re2-style-forward-reve
 depends_on: []
 context: "Study and prototype only. No shipped code in ext/. Decides between option 3 (this) and\noption\
   \ 1 (TASK-006, failed-DFA-state memo) for the quadratic-engine problem.\n\nProfiling 2026-12-13 (scratch\
@@ -43,4 +43,6 @@ acceptance_criteria:
 - The section ends with an explicit recommendation, option 3 or option 1 (TASK-006), for the user to decide
 - Prototype code lives in benchmark/ or scratch, nothing under ext/ changes
 plan: []
-notes: []
+notes:
+- at: 2026-12-13 17:36
+  text: started on spike/005-spike-evaluate-an-re2-style-forward-reve
