@@ -9,6 +9,60 @@ section at the bottom (kept here, not in DONE.md — it's reference, not a task)
 
 ## Engine & correctness
 
+### 🔴 BUG — `password=<value>` leaks the value's tail when key and value form a 40+ byte run
+Found 2026-12-13 while scoping TASK-001. Not related to chunking: a 60-byte
+string reproduces it.
+```
+"ab,password=" + "Q"*40   → 1 × aws_secret_access_key, last 9 Q's in the clear
+"ab,password=" + "Q"*100  → 2 × aws_secret_access_key, last 29 Q's in the clear
+"password: "   + "Q"*300  → 1 × keyname_anchored_secret, nothing leaks
+```
+`aws_secret_access_key` is `[A-Za-z0-9/+=]{40}`, and `=` and letters are both in
+that class. So `password=QQQ…` is one long run, and the first 40-byte block
+starts at the `p` of `password`, 9 bytes **before** the
+`keyname_anchored_secret` match (which starts at the value). The keyname match
+is found (`only:` it alone gives `start 12, length 40` for the first string), but
+the resolver keeps the earlier-starting overlapping candidate, even when the
+keyname match is as long or longer (see the github/aws spec in
+`chunking_spec.rb`). The rest of the run is chopped
+into further 40-byte blocks and whatever is left (`run length mod 40`, up to 39
+bytes) is emitted verbatim. A space or `:` breaks the run, which is why
+`password: …` works. Values short enough that `key=value` stays under 40 bytes
+are also fine.
+Exposure: query strings, `.env` dumps, and logged form bodies (`password=`,
+`token=`, `api_key=` with a long value and no space).
+Fix options to weigh:
+- Have resolution prefer the keyname match when it overlaps an
+  `aws_secret_access_key` block. This is targeted but special-cases one pair.
+- Resolve overlaps by covering their union rather than dropping a loser
+  ("redact more"). This is general but changes `scan` output (fewer and longer
+  matches).
+- Never leave a sub-40-byte tail of a run that `aws_secret_access_key`
+  chopped. This doesn't fix the keyname losing its tag.
+Spec: the three strings above, plus `token=`/`api_key=` variants, and a value of
+exactly 31 bytes (key+value = 40).
+
+### Engine is quadratic on a long alphanumeric run (perf)
+Found 2026-12-13 while scoping TASK-001. A single `_redact` call on one run of
+letters/digits with no separator costs time quadratic in the run length:
+64 KB of `x` takes 8.0 s, and 128 KB takes 31.6 s. Typical log/JSON shapes are
+linear (256 KB in about 22 ms). The likely cause is that candidates restart at
+every byte of the run and each one scans forward to the run end.
+`aws_secret_access_key`'s `{40}` and the boundary-wrapped digit patterns are the
+suspects, but this is not profiled yet.
+**Why chunking hides it:** the cost is quadratic *per call*, in the length that
+call sees. `redact` cuts large inputs into 64 KB windows, so each call costs at
+most ~8 s and the total grows linearly: 1 MB of `x` ≈ 16 windows × 8 s ≈ 2 min.
+One whole-input call would be (1 MB / 64 KB)² = 256 × 8 s ≈ 34 min. So the
+windows are a safety cap, not a fix. 8 s per 64 KB is still a DoS vector for
+anything that redacts attacker-controlled input (base64 blobs, minified
+payloads), and an input under 64 KB isn't chunked at all.
+Fix: profile which patterns dominate, then make the scan linear in the run
+(e.g. a single forward pass per run for fixed-width classes instead of a
+restart per start byte). Then reconsider whether `CHUNK_SIZE` is still needed.
+Spec idea: a timing-ratio guard like the linear-`mm_resolve` one in
+`chunking_spec.rb` (a 32 KB run vs a 16 KB run, ratio < 3).
+
 ### C audit — hardening & cleanup (findings 4–12)
 Details and line references are in the audit doc. None of these change output on
 healthy input.
