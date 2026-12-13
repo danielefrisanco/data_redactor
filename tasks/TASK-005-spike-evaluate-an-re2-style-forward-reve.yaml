@@ -36,8 +36,9 @@ context: "Study and prototype only. No shipped code in ext/. Decides between opt
   \ the adversarial shapes.\n5. Would it let built-ins drop windowing (and close the long-match leak at\
   \ cuts)?"
 acceptance_criteria:
-- docs/spikes/TASK-005-*.md answers questions 1-5 (docs/research_log.md gets a short section with the result and a link), with measurements on the shapes 'x…x', 'x…x@x',
-  'a…a://b' and random base64 (16 KB vs 32 KB ratio) plus the realistic benchmark corpus
+- docs/spikes/TASK-005-*.md answers questions 1-5 (docs/research_log.md gets a short section with the
+  result and a link), with measurements on the shapes 'x…x', 'x…x@x', 'a…a://b' and random base64 (16
+  KB vs 32 KB ratio) plus the realistic benchmark corpus
 - A differential check of the prototype against the current engine's output is reported (inputs, count,
   mismatches)
 - The section ends with an explicit recommendation, option 3 or option 1 (TASK-006), for the user to decide
@@ -49,3 +50,11 @@ notes:
 - at: 2026-12-13 17:37
   text: 'ANSWER: findings location → full findings in docs/spikes/TASK-005-<slug>.md; short docs/research_log.md
     section with the result and a link'
+- at: 2026-12-13 18:05
+  text: 'ANSWER: prototype location → benchmark/ (committed on the spike branch, re-runnable)'
+- at: 2026-12-13 18:16
+  text: 'ANSWER: temp data → benchmark/spike_out/ (untracked, never committed, delete at end)'
+- at: 2026-12-13 19:06
+  text: 'DRAFT findings in docs/spikes/TASK-005-forward-reverse-scan.md (options listed, no recommendation
+    yet). Paused by user; next: 5000-fuzz result, re-time corpus mode 2, maybe option 1 prototype, answer
+    Q1-5, recommend.'
