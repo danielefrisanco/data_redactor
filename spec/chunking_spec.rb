@@ -34,8 +34,8 @@ RSpec.describe DataRedactor do
 
   # Each window is scanned whole, but only matches starting before its commit
   # limit (CHUNK_OVERLAP bytes before its end, or just after a nearby
-  # whitespace byte) are applied; the next window starts where those end. Until
-  # 0.18 the input was cut into disjoint chunks, and a token cut by a chunk end
+  # whitespace byte) are applied; the next window starts where those end. Before
+  # 0.18.1 the input was cut into disjoint chunks, and a token cut by a chunk end
   # came out in the clear.
   describe "window boundaries" do
     let(:cs)  { DataRedactor::CHUNK_SIZE }
