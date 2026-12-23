@@ -9,11 +9,11 @@ section at the bottom (kept here, not in DONE.md — it's reference, not a task)
 
 ## Engine & correctness
 
-### 🔴 BUG, blocks 0.18.1 — a built-in match can leave the end of a custom token visible (TASK-009)
+### 🔴 BUG, blocks 0.18.1 — a built-in match can leave part of a custom token visible (TASK-009)
 Found 2026-12-23 in the TASK-008 review. Custom patterns run after the built-ins,
 on the text they already redacted, and never reach `mm_resolve`. When a built-in
-match takes the start of a custom token, the custom pattern no longer matches and
-the rest stays visible: with `MYTOKEN-[g-z]{12}` registered,
+match takes part of a custom token, the custom pattern no longer matches and the
+rest stays visible: with `MYTOKEN-[g-z]{12}` registered,
 `/<45 letters>/MYTOKEN-ghijklmnopqr` → `[REDACTED]-ghijklmnopqr`. Older than
 TASK-008, but its `{40,255}` run makes it far more common: joined by `/` or `+` to
 a run of 1 to 300 characters, 237 of 300 lengths leak, against 49 before.

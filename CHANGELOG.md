@@ -36,10 +36,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now merge into one redaction covering both. `scan` reports it as one match,
   named after the longest match at its start, with `:value` covering the whole
   merged text. **Custom patterns are not covered yet:** they run after the
-  built-ins, on text that is already redacted, so a custom token whose start was
-  taken by a built-in match keeps its end visible. With the longer AWS match above
-  this happens more often than in 0.18.0 when a custom token follows a run of 40+
-  characters directly or after `/` or `+`.
+  built-ins, on text that is already redacted, so a custom token partly taken by a
+  built-in match keeps the rest visible. With the longer AWS match above this
+  happens more often than in 0.18.0 when a custom token follows a long run directly
+  or after `/` or `+`, and the run and the token's first characters together reach
+  40.
 - **Inputs over 64 KB no longer leak a secret cut by a chunk boundary.** `redact`
   and `scan` split large inputs into 64 KB chunks and scanned each on its own, so
   a token straddling a cut came out in the clear at every cut. A long single line
