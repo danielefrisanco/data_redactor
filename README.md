@@ -479,7 +479,7 @@ The table below is a representative sample. Use `DataRedactor.pattern_names` for
 | # | Pattern | Example |
 |---|---|---|
 | — | AWS Access Key ID | `AKIAIOSFODNN7EXAMPLE` |
-| — | AWS Secret Access Key | 40-character base64 string |
+| — | AWS Secret Access Key | 40-character base64 string; longer unbroken runs go whole, up to 255 characters per match |
 | — | Google API Key | `AIzaSyXXXX...` |
 | — | GitHub Personal Access Token | `github_pat_XXXX...` |
 | — | GitHub Classic PAT / OAuth | `ghp_XXXX...` / `gho_XXXX...` |
@@ -743,7 +743,7 @@ machine-dependent, but the flat curve is not.
 
 1. At load time, `mm_init()` compiles every built-in pattern from a Thompson NFA into bytecode, lazily building each pattern's DFA on first use (interned and cached). Boundary-wrapped patterns are expanded with the word-boundary group before compilation.
 2. `DataRedactor.redact(text)` / `scan(text)` hand the input to the v19 engine, which scans it **once** and emits `(pattern_id, start, length)` events for every enabled pattern. Two selective-merge passes (a pure-digit group and an IBAN union) collapse the most common pattern classes into shared scans. The single pass over the original buffer is what makes the engine O(N).
-3. The raw events are resolved by `mm_resolve` under the **longest-match-wins** policy: overlapping spans are reduced to a non-overlapping set keeping the longest match at each position, with the lower pattern index breaking equal-length ties. Events are sorted by position (longest first), so each one only needs checking against the last span kept: O(n log n) in the number of events.
+3. The raw events are resolved by `mm_resolve`: **overlapping spans merge** into one span covering all of them, named after the longest match at its start, with the lower pattern index breaking equal-length ties. Events are sorted by position (longest first), so each one only needs checking against the last span kept: O(n log n) in the number of events.
 4. `redact` rewrites the surviving spans to placeholders in one buffer build (preserving the boundary characters of boundary-wrapped matches); `scan` returns the event list with byte offsets into the original string. Custom patterns (`add_pattern`) run on the glibc `regexec` path afterward — required for correct UTF-8 diacritic matching.
 
 ## Memory management
@@ -768,4 +768,4 @@ Released under the [MIT License](LICENSE).
 
 - **AWS Secret Key (pattern 1)** — 40 consecutive base64 characters is a broad match. It can produce false positives in base64-encoded content such as embedded images or binary blobs.
 - **Duplicate digit patterns** — several national ID formats share the same digit-length (11 digits: PESEL, Norwegian Fødselsnummer, Belgian National Number). They are kept as separate slots for clarity but the practical effect is that any 11-digit boundary-delimited number will be redacted.
-- **Overlap resolution is longest-match-wins** — when two patterns match overlapping spans the engine keeps the longer span; equal-length ties go to the lower pattern index. This favours redacting *more* when uncertain (a 40-char secret is redacted whole rather than leaking the bytes past a shorter prefix match). When two secrets abut with **no separator** between them, a boundary-wrapped pattern can fail to match because the original buffer has no word boundary where one token meets the next, leaving the abutting token unredacted. This is rare in real text (secrets are almost always separator-delimited).
+- **Overlapping matches merge** — when two built-in patterns match overlapping text, everything either one matched becomes one redaction, reported by `scan` under the name of the longest match at its start (equal lengths: the lower pattern index). Custom patterns are not part of this merge: they run afterwards, on the already redacted text, so a custom token partly taken by a built-in match keeps the rest visible. Merging favours redacting *more* when uncertain (a 40-char secret is redacted whole rather than leaking the bytes past a shorter prefix match). When two secrets abut with **no separator** between them, a boundary-wrapped pattern can fail to match because the original buffer has no word boundary where one token meets the next, leaving the abutting token unredacted. This is rare in real text (secrets are almost always separator-delimited).

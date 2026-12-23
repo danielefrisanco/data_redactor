@@ -1,0 +1,97 @@
+id: TASK-008
+title: Stop the AWS key pattern matching across = and leaking value tails
+type: fix
+status: done
+priority: high
+created: '2026-12-23'
+updated: '2026-12-23'
+branch: fix/008-stop-the-aws-key-pattern-matching-across
+depends_on: []
+context: 'Found 2026-12-13 (TODO.md, first entry under "Engine & correctness"), cause confirmed 2026-12-23.
+  Built-in pattern 15 in ext/data_redactor/patterns.c is [A-Za-z0-9/+=]{40}. The class contains "=", so
+  in KEY=VALUE text the 40-byte block starts inside the key name and ends before the value does. mm_resolve
+  keeps this earlier-starting match and drops the correct key-name-anchored match (pattern 88), so the
+  end of the value stays visible. Wider than the TODO entry says: AWS_SECRET_ACCESS_KEY= followed by 40
+  chars leaves the last 4 visible, and keys that pattern 88 does not know (SOME_VAR=, sig=) leak too.
+
+
+  Decision (user, 2026-12-23): do not match across "=". Candidate regex, tried in a scratch build only:
+  ([A-Za-z0-9/+]{40}|[A-Za-z0-9/+]{39}=|[A-Za-z0-9/+]{38}==), which keeps padded 40-char base64 blocks
+  matching.
+
+
+  Rejected: merging overlapping matches in mm_resolve (SOME_VAR= and sig= still leak, key names get hidden,
+  scan output changes).
+
+
+  Accepted downside: values under 40 chars below unrecognised keys (e.g. sessionid= followed by 32 hex
+  chars) are no longer redacted. Today they mostly are, by accident.
+
+
+  Out of scope: the tail of a bare run longer than 40 chars, which existing specs pin as accepted.
+
+
+  Constraint (user): read and write only inside the project folder, and never read secrets.'
+acceptance_criteria:
+- 'These redact the whole value and keep the key name and "=" visible: ab,password= with 40 and 100 chars;
+  password= with 31 and 32; token= and api_key= with 50; AWS_SECRET_ACCESS_KEY=, SOME_VAR= and sig= with
+  40'
+- Bare 40-char values, including ones ending in "=" or "==", still redact in full
+- spec/patterns_spec.rb covers the cases above, plus one pinning that sessionid= with 32 hex chars is
+  left as is
+- bundle exec rake is green, and any existing spec whose expectation changes is listed in the task notes
+- A before/after comparison on random key=value inputs reports every value that is less redacted than
+  before, and all of them fall under the accepted downside
+- Throughput on the existing benchmark is not measurably worse
+- CHANGELOG.md has a Fixed entry under [Unreleased] stating the downside, and the TODO.md entry moves
+  to DONE.md
+- No part of a token matched by a built-in pattern and joined to a long run by / or + stays visible, and
+  overlapping matches merge in mm_resolve (user decision after the first review)
+plan: []
+notes:
+- at: 2026-12-23 16:42
+  text: started on fix/008-stop-the-aws-key-pattern-matching-across
+- at: 2026-12-23 16:46
+  text: 'ANSWER (user, 2026-12-23): widen to {40,255}={0,2}. With {40} only, 825 of 20000 random inputs''
+    values of 40+ chars under unrecognised keys kept a longer visible tail than before (length mod 40).
+    With {40,255} none do; the bare-run tail is now in scope up to 255 chars.'
+- at: 2026-12-23 16:50
+  text: 'Existing spec changed: chunking_spec ''keeps the longest secret but not bytes beyond it'' (AKIA
+    + 40 chars) now expects the whole 60-char run redacted, renamed ''takes the whole run, not just its
+    first 40 chars''. No other existing expectation changed. Specs: 463 examples, 0 failures (442 before
+    + 21 new; 12 of the first 16 failed on the old regex). Alloc gate, ASan fuzz: PASS.'
+- at: 2026-12-23 16:50
+  text: 'Comparison, 20000 seeded key=value inputs, old regex vs {40,255}: visible value bytes 677537
+    -> 270938. 628 values less redacted, all under 40 chars after keys the gem does not know (accepted
+    downside); none of 40+ chars. Speed, old/new alternated: 1 MB log 127 -> 118 ms, 1 MB base64 run 372
+    -> 375 ms (noise); lines of only sessionid=<32 hex> 119 -> 146 ms (+23%), see TASK-006.'
+- at: 2026-12-23 16:53
+  text: 'REVIEW: FAIL — {40,255} can swallow the start of a token joined by / or +, and the resolver then
+    drops that token, leaving its end visible; values with an inner = and parts under 40 chars are visible;
+    CHANGELOG/DONE overstate'
+- at: 2026-12-23 17:24
+  text: 'ANSWER (user, 2026-12-23): merge overlapping matches in mm_resolve on top of the pattern change.
+    Existing expectation changed: chunking_spec GitHub token + 11 digits is now redacted whole (was: digits
+    left visible); ci_resolve_check.c oracle rewritten to the merge rule.'
+- at: 2026-12-23 17:24
+  text: 'Re-check vs main, 40000 seeded inputs: visible value bytes 677537 -> 270938 (key=value) and 518123
+    -> 201721 (tokens, paths and long runs, random joiners). Every byte hidden on main and visible now
+    is a separator, in an unbroken piece under 40 chars, or past the 255 cap; no other case. Tokens after
+    a 1-400 char run (4800): partly visible 1447 on main, 3452 with 2987e08, 0 now. Speed vs main, alternated:
+    no slowdown on 1 MB log, dense emails, 9-digit IDs, base64 run. 471 specs, resolver oracle, alloc
+    gate, ASan fuzz: PASS.'
+- at: 2026-12-23 17:28
+  text: 'REVIEW: FAIL — built-in tokens fixed, but a 40+ char run can swallow the start of a custom-pattern
+    token (customs run after built-ins on the rewritten text and never reach mm_resolve); CHANGELOG must
+    say built-in and mention padded pieces'
+- at: 2026-12-23 17:30
+  text: 'ANSWER (user, 2026-12-23): finish with the custom-pattern limit documented; the last criterion
+    now covers built-in patterns only. The custom-pattern fix is TASK-009, which blocks the 0.18.1 release
+    and is not started yet.'
+- at: 2026-12-23 17:32
+  text: 'REVIEW: PASS — third review; built-in tokens stay hidden, docs state the custom-pattern limit;
+    two wording suggestions applied'
+- at: 2026-12-23 17:32
+  text: 'done — criteria verified by 471 specs, the resolver oracle, alloc gate, ASan fuzz, a 40000-input
+    comparison against main and alternated timings; reviewer PASS. User: push the branch and open the
+    PR; do not release 0.18.1 before TASK-009.'

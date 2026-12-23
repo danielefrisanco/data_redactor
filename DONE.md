@@ -131,6 +131,49 @@ serve both neighbours" below).
   because it scans each window twice. Re-scanning costs about 1.5%, and 256 KB
   takes the same time as one whole pass. Of the 11 new specs, 10 fail on the old
   code; the commit-limit sweep has no counterpart there.
+- **No value tail left after `key=` (0.18.1, `fix/008-stop-the-aws-key-pattern-matching-across`).**
+  `aws_secret_access_key` was `[A-Za-z0-9/+=]{40}`. With `=` in the class,
+  `password=QQQ…` is one run, so the 40-byte block started in the key name, before
+  the `keyname_anchored_secret` match, and `mm_resolve` kept it because it starts
+  earlier. Whatever was left of the run came out in the clear. The TODO entry
+  (2026-12-13) blamed the overlap with the keyname pattern, but `SOME_VAR=` and
+  `sig=`, which that pattern doesn't know, leaked the same way, and
+  `AWS_SECRET_ACCESS_KEY=` plus a real 40-char key lost its last 4 characters.
+  So the pattern had to change; merging overlapping matches on its own still
+  leaked under unknown keys and hid key names. `=` is now accepted only as
+  trailing padding. That alone moved the 40-byte blocks to the start of the value
+  and made 825 values longer than 40 bytes, in 20,000 random inputs, keep a longer
+  tail (length mod 40), so the run is now taken whole, `{40,255}`, with the same
+  255 cap as the other greedy tails.
+
+  The wider match then exposed an older resolver flaw, caught in review: a run
+  takes in the start of a token joined to it by `/` or `+`, and `mm_resolve`
+  dropped the token's own, later match, leaving its end in the clear. Of 4,800
+  such inputs, 1,447 leaked part of the token before this work and 3,452 with the
+  wider pattern alone. `mm_resolve` now merges overlapping matches into one span
+  instead of dropping the later one, which brings that to 0. It is still one
+  comparison per event. `benchmark/ci_resolve_check.c` checks it against a
+  byte-by-byte definition of the rule.
+
+  Visible value bytes, before → after: 677,537 → 270,938 on 20,000 random
+  `key=value` inputs, and 518,123 → 201,721 on 20,000 that mix tokens, paths and
+  long runs with random joiners. Every byte hidden before and visible now is a
+  separator, sits in an unbroken piece under 40 bytes, or is past the 255 cap.
+  The pieces under 40 are the accepted cost (`sessionid=<32 hex>`,
+  `sig=<24>=<24>`): they were redacted only when they and the `=` together reached
+  40. A piece that reaches 40 with its own padding still redacts.
+
+  Not covered: custom patterns, which run after the built-ins on the rewritten
+  text and never reach `mm_resolve`. A custom token joined by `/` or `+` to a run
+  of 1 to 300 characters was partly visible at 49 of 300 lengths before and is at
+  237 now (joined directly: 49 and 236). TASK-009 has to fix this before 0.18.1
+  is released.
+
+  Speed, old and new builds alternated: no slowdown on 1 MB of log lines,
+  dense emails, 9-digit IDs or one base64 run. Lines of nothing but
+  `sessionid=<32 hex>` are 23% slower (119 → 146 ms/MB), because a failed run is
+  retried from each byte (TASK-006); that is still cheaper than 39-char runs,
+  whose cost didn't change.
 - **Ship hygiene.** 256-example rspec suite green against the new engine;
   `extconf.rb` builds with no new dependency on glibc + musl/Alpine; end-to-end
   bench: 1 MB log **0.87 → 7.27 i/s** (~8.4× throughput; from 4× slower than pure
@@ -162,7 +205,8 @@ rewrite needed.
    adjacency-heavy synthetic inputs; irrelevant in real text.
 3. **Custom patterns bypass the selective merges** — customs always go through glibc
    `replace_all_matches`, even a pure-digit/IBAN-prefix regex.
-4. **Overlap policy is longest-match-wins** (0.15.0).
+4. **Overlap policy is longest-match-wins** (0.15.0); since 0.18.1 partly
+   overlapping matches merge instead of the later one being dropped.
 
 ---
 

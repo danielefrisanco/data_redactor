@@ -444,8 +444,10 @@ const char *pattern_strings[NUM_PATTERNS] = {
     "AIza[0-9A-Za-z_-]{35}",
     /* 14: AWS Access Key ID (all prefixes + 16 chars) */
     "(A3T[A-Z0-9]|AKIA|ABIA|ACCA|AGPA|AIDA|ANPA|ANVA|APKA|AROA|ASCA|ASIA)[A-Z2-7]{16}",
-    /* 15: AWS Secret Access Key (40 base64 chars) */
-    "[A-Za-z0-9/+=]{40}",
+    /* 15: AWS Secret Access Key (40 base64 chars; longer runs go whole, capped at
+     * 255, so no tail is left). '=' is accepted only as trailing padding: inside
+     * the class it would let the match start in the key name of KEY=VALUE. */
+    "([A-Za-z0-9/+]{40,255}={0,2}|[A-Za-z0-9/+]{39}=|[A-Za-z0-9/+]{38}==)",
     /* 16: SendGrid API Key */
     "SG\\.[a-zA-Z0-9_-]{5,255}\\.[a-zA-Z0-9_-]{5,255}",
     /* 17: Amazon MWS Auth Token */

@@ -16,10 +16,10 @@
  *
  *   2. Output contract. mm_scan() takes an enable_bits gate and emits ORIGINAL-
  *      frame (pattern_id, start, span) events for ALL enabled patterns in one
- *      pass. The caller applies mm_resolve() (longest-match-wins greedy claim:
- *      longest span at each position wins, equal lengths broken by lower
- *      pattern_id) to pick the final non-overlapping set. See TODO.md §1d Gap 5
- *      and the overlap-resolution specs in spec/data_redactor_spec.rb.
+ *      pass. The caller applies mm_resolve() (overlapping spans merge into one,
+ *      named after the longest at its start, equal lengths broken by lower
+ *      pattern_id) to get the final non-overlapping set. See the
+ *      overlap-resolution specs in spec/chunking_spec.rb.
  *
  * The infix-literal classification and the BM_INFIX hint table below are ported
  * from prototypes/multi_pattern_matcher/gen_patterns.rb (which derived them from the
@@ -1282,7 +1282,7 @@ size_t mm_scan(const char *input, size_t len,
     return count;
 }
 
-/* Order events for the longest-match-wins greedy claim: ascending start, then
+/* Order events for mm_resolve's merge pass: ascending start, then
  * descending length (so the longest span at a given start is seen first), then
  * ascending pattern_id (lower index wins a tie of equal length). */
 static int ev_cmp_resolve(const void *a, const void *b) {
@@ -1296,14 +1296,13 @@ size_t mm_resolve(mm_match_t *ev, size_t n) {
     if (n == 0) return 0;
     qsort(ev, n, sizeof(mm_match_t), ev_cmp_resolve);
 
-    /* Greedy claim in (start, -length, pattern_id) order: the longest span at
-     * each position is offered first and claims its region; any later (shorter,
-     * or equal-length higher-id) event overlapping an already-kept span is
-     * dropped. Kept spans are therefore ascending in start and non-overlapping,
-     * hence ascending in end too, so an event can only overlap the LAST kept
-     * span: one comparison against its end, O(n) after the sort (a scan over
-     * every kept span was O(n^2) and dominated dense 64 KB chunks). Compacts in
-     * place, already in emission order.
+    /* Merge in (start, -length, pattern_id) order: the first event at a position
+     * opens a span and names it; a later event overlapping that span extends it
+     * if it ends further on. Dropping the later event instead would leave the end
+     * of its match in the clear. Kept spans are therefore ascending and
+     * non-overlapping, so an event can only overlap the LAST one: one comparison
+     * against its end, O(n) after the sort. Spans that only touch stay separate.
+     * Compacts in place, already in emission order.
      *
      * Zero-length events are dropped: they redact nothing, and keeping one at
      * the start of a kept span would put a smaller end last and break the
@@ -1311,7 +1310,14 @@ size_t mm_resolve(mm_match_t *ev, size_t n) {
     size_t nk = 0, last_end = 0;
     for (size_t i = 0; i < n; i++) {
         if (ev[i].length == 0) continue;
-        if (ev[i].start < last_end) continue;
+        if (ev[i].start < last_end) {
+            size_t end = ev[i].start + ev[i].length;
+            if (end > last_end) {
+                ev[nk - 1].length = end - ev[nk - 1].start;
+                last_end = end;
+            }
+            continue;
+        }
         ev[nk++] = ev[i];
         last_end = ev[i].start + ev[i].length;
     }
