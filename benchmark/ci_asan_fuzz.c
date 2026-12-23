@@ -181,12 +181,18 @@ static void run_custom_fuzz(const int *bits, long iters) {
         { "^q|q$", NULL },
     };
     enum { N_RES = sizeof(patterns) / sizeof(patterns[0]) };
+    /* One match longer than what is searched of it (MAX_OVERLAP in matches.c). */
+    static char long_url[616];
+    memset(long_url, 'a', sizeof(long_url));
+    memcpy(long_url, "https://u:", 10);
+    memcpy(long_url + sizeof(long_url) - 5, "@h.co", 5);
     static const struct { const char *s; size_t len; } parts[] = {
 #define PART(lit) { lit, sizeof(lit) - 1 }
         PART("AKIAIOSFODNN7EXAMPLE"), PART("AKIA1234567890123456"), PART("a@b.co"),
         PART("emp1234"), PART("emp5678"), PART("12345678"), PART("192.168.1.1"),
         PART("xx"), PART("q"), PART("Zz9"), PART("/"), PART("-"), PART(" "), PART("="),
         PART("\0"), PART("\xc3\xa0"), PART("\xc3"),
+        { long_url, sizeof(long_url) },
 #undef PART
     };
     compiled_t compiled[N_RES];
@@ -202,7 +208,7 @@ static void run_custom_fuzz(const int *bits, long iters) {
         customs[i] = q;
     }
 
-    char buf[256];
+    char buf[8 * sizeof(long_url)];
     for (long it = 0; it < iters; it++) {
         size_t len = 0;
         for (size_t n = sm_next() % 9; n > 0; n--) {

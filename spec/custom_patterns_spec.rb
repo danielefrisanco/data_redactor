@@ -82,21 +82,35 @@ RSpec.describe DataRedactor do
     # Without a boundary these can start at every character, and each try reads the
     # whole run. With one they can only start at its beginning, so the search must
     # not try the rest.
-    describe "speed of boundary: true on a long run of letters or digits" do
-      def cpu_time(regex, text, boundary:)
+    describe "speed on a long run of letters or digits" do
+      def cpu_time(regex, text, boundary:, only: [:custom])
         DataRedactor.add_pattern(name: "p", regex: regex, boundary: boundary)
         Array.new(3) do
           started = Process.clock_gettime(Process::CLOCK_PROCESS_CPUTIME_ID)
-          DataRedactor.redact(text, only: [:custom])
+          DataRedactor.redact(text, only: only)
           Process.clock_gettime(Process::CLOCK_PROCESS_CPUTIME_ID) - started
         end.min
       end
 
       { "[a-z]+x" => "a", "[a-z0-9.]+@corp\\.com" => "a1", "K1[A-Z0-9]*x" => "K1" }.each do |regex, unit|
-        it "is a fraction of the time without it for #{regex}" do
+        it "is with boundary: true a fraction of the time without it for #{regex}" do
           text = unit * (4_000 / unit.size)
           expect(cpu_time(regex, text, boundary: true)).to be < cpu_time(regex, text, boundary: false) / 5
         end
+      end
+
+      it "doesn't search the middle of what a built-in pattern matched" do
+        text = "https://user:#{"a" * 8_000}@host.com"
+        slow = cpu_time("[a-z]+x", text, boundary: false)
+        expect(cpu_time("[a-z]+x", text, boundary: false, only: [:custom, "uri_with_password"])).to be < slow / 5
+      end
+
+      it "doesn't search the middle of what an earlier custom pattern matched" do
+        text = "id=#{"a" * 8_000}"
+        slow = cpu_time("[a-z]+x", text, boundary: false)
+        DataRedactor.add_pattern(name: "a", regex: "id=[a-z]+")
+        DataRedactor.remove_pattern("p")
+        expect(cpu_time("[a-z]+x", text, boundary: false)).to be < slow / 5
       end
     end
 
@@ -132,6 +146,24 @@ RSpec.describe DataRedactor do
           expect(text.byteslice(m[:start], m[:length])).to eq(m[:value])
         end
         result[:matches].map { |m| [m[:name], m[:tag], m[:value]] }
+      end
+
+      it "redacts a token whose first character was the boundary of the match before it" do
+        DataRedactor.add_pattern(name: "number", regex: "[0-9]{4}([^0-9]|$)")
+        DataRedactor.add_pattern(name: "word", regex: "[^ ]{4,6}", boundary: true)
+        expect(DataRedactor.redact("a 1,1234;-foo=k= x")).to eq("a [REDACTED][REDACTED] x")
+      end
+
+      # Only the ends of a match this long are searched.
+      [100, 500, 2_000, 30_000].each do |size|
+        it "leaves no part of a token at either end of a match of #{size} characters" do
+          DataRedactor.add_pattern(name: "before", regex: "key-[0-9]+ https://user")
+          DataRedactor.add_pattern(name: "after", regex: "a{50}@host[.]com/id-[0-9]+")
+          DataRedactor.add_pattern(name: "touching", regex: "emp[0-9]{4}", boundary: true)
+          url = "https://user:#{"a" * size}@host.com"
+          expect(DataRedactor.redact("a key-12 #{url}/id-1234 b")).to eq("a [REDACTED] b")
+          expect(DataRedactor.redact("a emp1234#{url}emp1234 b")).not_to include("emp", "1234")
+        end
       end
 
       { "/" => "/", "+" => "+", "nothing" => "", "=" => "=", "-" => "-", "a space" => " " }.each do |label, joiner|

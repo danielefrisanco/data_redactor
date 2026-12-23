@@ -164,8 +164,10 @@ static int search_stretches(custom_query_t *q, char *text, size_t len, const mat
     for (size_t i = 0; i <= spans->n; i++) {
         size_t to = i < spans->n ? spans->ev[i].start : len;
         int touches = 0;
+        /* With `boundary` a match also used up the character after it. */
+        size_t near = q->boundary && from > 0 ? (size_t)(char_start(text + from - 1, text) - text) : from;
         for (; own < own_end && list->ev[own].start + list->ev[own].length <= from; own++)
-            touches = list->ev[own].start + list->ev[own].length == from;
+            touches = list->ev[own].start + list->ev[own].length >= near;
         size_t first = own;
         int cut = own < own_end && list->ev[own].start < from;
         while (own < own_end && list->ev[own].start + list->ev[own].length <= to) own++;
@@ -205,26 +207,44 @@ static int resolve_copy(match_list_t *spans, const match_list_t *list, size_t n)
     return 1;
 }
 
+/*
+ * How far into a stretch that is already redacted a custom token is looked for. A
+ * pattern like `[a-z]+x` tries every character of a long URL or key, and each try
+ * reads the rest of it.
+ */
+#define MAX_OVERLAP 256
+
+/* Append the matches of `q` in `text`, leaving out what is further than
+ * MAX_OVERLAP from both ends of a run of `spans` that touch each other. */
+static int search_text(custom_query_t *q, char *text, size_t len, const match_list_t *spans,
+                       match_list_t *list) {
+    size_t from = 0;
+    for (size_t i = 0; i < spans->n; ) {
+        size_t start = spans->ev[i].start, end = start;
+        for (; i < spans->n && spans->ev[i].start == end; i++) end += spans->ev[i].length;
+        if (end - start <= 2 * MAX_OVERLAP) continue;
+
+        size_t to = start + MAX_OVERLAP;
+        char saved = text[to];
+        text[to] = '\0';
+        int ok = search_range(q, text, from, to, (from > 0 ? REG_NOTBOL : 0) | REG_NOTEOL, list);
+        text[to] = saved;
+        if (!ok) return 0;
+        from = end - MAX_OVERLAP;
+    }
+    return search_range(q, text, from, len, from > 0 ? REG_NOTBOL : 0, list);
+}
+
 int find_custom_matches(char *text, size_t len, custom_query_t *customs, int n_customs,
                         match_list_t *list) {
-    size_t n_builtin = list->n;
-    int may_match = 0;
-    for (int i = 0; i < n_customs; i++) {
-        customs[i].found_prefix = 0;
-        if (!search_range(&customs[i], text, 0, len, 0, list)) return 0;
-        may_match |= !customs[i].prefix || customs[i].found_prefix;
-    }
-    if (!may_match) return 1;
-
-    /* The matches found above are grouped by pattern, in the order of `customs`. */
     match_list_t spans = { NULL, 0, 0 }, found = { NULL, 0, 0 };
-    size_t next = n_builtin, end = list->n;
     int crossed = 0;
-    int ok = resolve_copy(&spans, list, n_builtin);
+    int ok = resolve_copy(&spans, list, list->n);
     for (int i = 0; ok && i < n_customs; i++) {
-        size_t own = next;
-        while (next < end && list->ev[next].pattern_id == customs[i].id) next++;
-        ok = search_stretches(&customs[i], text, len, &spans, list, own, next, &found, &crossed) &&
+        size_t own = list->n;
+        customs[i].found_prefix = 0;
+        ok = search_text(&customs[i], text, len, &spans, list) &&
+             search_stretches(&customs[i], text, len, &spans, list, own, list->n, &found, &crossed) &&
              merge_into(&spans, &found);
     }
 

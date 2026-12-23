@@ -45,13 +45,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   match inside a custom one is no longer listed separately, `:value` is always the
   original text (it could contain `[REDACTED]`), and `:start` is right after an
   earlier custom match too. When both match exactly the same text, the built-in
-  still names it. A custom pattern no longer matches inside a placeholder.
+  still names it. A custom pattern no longer matches inside a placeholder. In a
+  match longer than 512 characters, a custom token is looked for only in the first
+  and last 256.
   Speed on log lines: a pattern that starts with fixed text (`EMP-[0-9]{6}`) is now
   looked for by that text first. With one of those, `redact` is as fast as before
-  and `scan` 7% faster; with ten, `redact` takes 43% less time and `scan` 57% less
-  on a 256 KB log. With one that starts with anything else, `redact` is about 8%
-  slower, or 11% with a `name_pattern`, because it now reads the original text and
-  not the shorter redacted one; `scan` is about 10% faster. Nothing changes without
+  and `scan` 7% faster; with ten, `redact` takes 42% less time and `scan` 56% less
+  on a 256 KB log. One that starts with anything else can make `redact` slower,
+  because it now reads the original text and not the shorter redacted one: by 8%
+  with `[0-9]{6}` and `boundary: true`, by 11% with a `name_pattern`. `scan` is
+  about 10% faster with those. A pattern without `boundary: true` that can run on
+  through many characters (`[a-z]+x`) costs more on text that is mostly secrets:
+  60 KB of 500-character URLs took 171 ms, before 2 ms. Nothing changes without
   custom patterns.
 - **A custom pattern that can match nothing (`x*`) no longer corrupts memory.** It
   inserted a placeholder at every position and wrote past the end of the output

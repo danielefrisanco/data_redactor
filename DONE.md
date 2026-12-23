@@ -205,6 +205,17 @@ serve both neighbours" below).
   because without the boundary a match can start at every one of them. The second
   review caught it; the specs now compare the two times.
 
+  The third review found the same for patterns without a boundary, when a built-in
+  match covers the run: `[a-z]+x` on a URL with a 60,000-character password took
+  19 s, before 2 ms, because the old code only saw the placeholder. So no more than
+  `MAX_OVERLAP` (256) characters are searched at each end of what is already
+  redacted (the user's idea: no token is that long). A token with more than that
+  inside a match can still show its other end, as before. What is left is text full
+  of matches just short enough to be searched whole: 60 KB of 500-character URLs
+  take `[a-z]+x` 171 ms, before 2 ms, and `[^,]+x`, which also runs on through the
+  spaces, 23 s, before 12 ms. That is no new worst case for `[^,]+x`: it took and
+  takes 21 s on 60 KB of ordinary words.
+
   Naming: the user chose the built-ins' rule (longest match at the start, ties to
   the lower id, so to the built-in). It needs every single match, not merged
   spans, which is why the events are resolved once at the end.
@@ -214,15 +225,15 @@ serve both neighbours" below).
   tokens and separators, 640,000 of them with random patterns: nothing it hid is
   visible now, except in inputs where a custom pattern had matched the letters of
   a placeholder itself (52 of the 200,000 with ordinary patterns, 0.6% with random
-  ones; those inputs were not looked into further). A smaller version of that
-  comparison is in the specs. An old heap
-  overflow went away with the code it was in: a pattern that can match nothing
-  (`x*`) wrote past the output buffer.
+  ones; those inputs were not looked into further). The same with `MAX_OVERLAP` set
+  to 3, so that these short inputs reach it. A smaller version of that comparison is
+  in the specs. An old heap overflow went away with the code it was in: a pattern
+  that can match nothing (`x*`) wrote past the output buffer.
 
   Cost in instructions per call on 60 KB of log lines, before → after: no custom
   patterns, unchanged; one starting with fixed text, `redact` -1% and `scan` -8%;
   `[0-9]{6}` with `boundary: true`, +8% and -12%; a `name_pattern`, +11% and -10%;
-  one with a hand-written boundary that doesn't occur, -15% and -23%. Most of the
+  one with a hand-written boundary that doesn't occur, -14% and -22%. Most of the
   `redact` cost is glibc reading the original text, 25% longer here than the
   redacted one: about 80% of it for `[0-9]{6}`, where the second search is 0.1% of
   the total. That can't be saved, since the text `redact` used to skip is where
