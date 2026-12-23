@@ -105,3 +105,8 @@ notes:
     previous commit and on 11 deliberately broken copies. CPU time with ten customs on a 256 KB log: redact
     -43%, scan -57%. A length limit was considered and rejected: it would leave secrets inside long runs
     visible. Not checked: musl build, GitHub wiki.'
+- at: 2026-12-23 21:04
+  text: 'Correction to the previous note: the specs added with 4985807 fail on 9 deliberately broken copies,
+    not 11. A tenth copy passed because the line it broke was not needed, so that line was removed. All
+    19 comparison sets (840,000 inputs) were run again on the final code: no leak. The length limit is
+    a recommendation against, not a decision: the user suggested it and has not decided yet.'
