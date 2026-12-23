@@ -91,3 +91,17 @@ notes:
     unchanged; one plain redact +4.5% scan -3%; name_pattern +18%/-4%. CPU time with ten on a 256 KB log:
     redact -30%, scan -51%. Match set now freed through rb_ensure. Docs corrected. Not checked: musl build,
     GitHub wiki.'
+- at: 2026-12-23 20:44
+  text: 'REVIEW: FAIL — second review. No leak found. Looking for a boundary pattern''s core first is
+    about 4 times slower than main when the core can start anywhere in a long run of letters or digits,
+    e.g. [a-z]+x with boundary: true on 16,000 a''s; the CHANGELOG sentence on boundary patterns is untrue
+    for that case.'
+- at: 2026-12-23 21:03
+  text: 'Second review''s slowdown fixed in 4985807: strstr for a pattern''s fixed first text replaces
+    the regex without its boundary, so long runs take the same time as on main (11 ms, was 2 s, for [a-z]+x
+    with boundary: true on 16,000 a''s). The second search now depends on the characters a token can start
+    and end with. Compared with main on 840,000 random inputs: no leak, same exception as before. 547
+    examples, 0 failures; resolver check, allocation gate and ASan fuzz pass; the new specs fail on the
+    previous commit and on 11 deliberately broken copies. CPU time with ten customs on a 256 KB log: redact
+    -43%, scan -57%. A length limit was considered and rejected: it would leave secrets inside long runs
+    visible. Not checked: musl build, GitHub wiki.'
