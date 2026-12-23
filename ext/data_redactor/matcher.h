@@ -53,19 +53,18 @@ void mm_clear_custom(void);
  * array disables out-of-range patterns. Events carry ORIGINAL-frame offsets.
  *
  * Events are NOT pre-resolved for cross-pattern overlap — the caller applies
- * the longest-match-wins greedy claim (mm_resolve) to pick the final
- * non-overlapping set.
+ * mm_resolve to merge them into the final non-overlapping set.
  */
 size_t mm_scan(const char *input, size_t len,
                const int *enable_bits, size_t n_bits,
                mm_match_t *out, size_t max);
 
 /*
- * Resolve raw scan events into the final non-overlapping set under the
- * longest-match-wins policy: process events in (start asc, length desc,
- * pattern_id asc) order and keep an event iff its CORE span does not overlap an
- * already-kept span. The longest match at each position wins; equal-length ties
- * go to the lower pattern_id. Zero-length events are dropped. O(n log n).
+ * Resolve raw scan events into the final non-overlapping set: events whose CORE
+ * spans overlap merge into one span covering all of them, so every matched byte
+ * is redacted. The merged span carries the pattern_id of the longest event at
+ * its start (equal lengths: the lower pattern_id). Spans that only touch stay
+ * separate. Zero-length events are dropped. O(n log n).
  * Sorts `ev` in place and returns the kept count
  * (compacted to the front of `ev`), in ascending start order.
  */

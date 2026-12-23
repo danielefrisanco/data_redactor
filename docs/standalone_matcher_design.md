@@ -201,6 +201,14 @@ Until 0.15.0 the resolver reproduced the old pattern-id-priority behaviour
 byte-for-byte so the v19 engine port could be verified as a behaviour-preserving
 refactor; the longest-match swap then landed as an isolated, easily-attributed change.
 
+**Amended in 0.18.1: partly overlapping matches merge.** The 0.15.0 resolver kept
+the earliest-starting match and dropped any later one overlapping it, so the part
+of the later match past the end of the first stayed visible. The two now become
+one span covering both, named after the longest match at its start (ties: lower
+pattern-id). Everything below about which pattern names a span still holds; what
+changed is that no matched byte is left out. Matches that only touch stay
+separate. Specs are in `spec/chunking_spec.rb`.
+
 ### Why longest-match-wins, not pattern-id priority
 
 The previous draft of this doc recommended pattern-id priority (today's
