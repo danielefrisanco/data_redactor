@@ -180,6 +180,11 @@ static const uint8_t *rev_starts(int p, const char *input, size_t len) {
 
 /* ---- scan_one copies: starts[] gate, failed-state memo (SPLICE: run script) ---- */
 
+/* spike_broken overrides this to ignore the state: the differential must fail. */
+#ifndef MEMO_HIT
+#define MEMO_HIT(remembered, st) ((remembered) == (st))
+#endif
+
 static int   *g_memo;
 static size_t g_memo_cap;
 
@@ -241,6 +246,7 @@ static const struct { const char *re; int boundary; } CUSTOMS[] = {
     { "[A-Za-z0-9]+@corp",     0 },
     { "[0-9]{3}",              1 },
     { "(^|x)[a-z]{3,}(y|$)",   0 },
+    { "a([ax]*b)?",            0 },
 };
 #define N_CUSTOMS (int)(sizeof(CUSTOMS) / sizeof(CUSTOMS[0]))
 
@@ -334,6 +340,8 @@ static size_t gen_fuzz(char *buf, size_t cap) {
 
 static mm_match_t *ev0, *ev1;
 
+static int g_quiet;
+
 /* Modes 1-3 against mode 0 on one input; returns the number that differ. */
 static int check_input(const char *in, size_t len, const char *label) {
     size_t n0 = mm_scan_fr(in, len, 0, ev0, MAX_EVENTS);
@@ -342,6 +350,7 @@ static int check_input(const char *in, size_t len, const char *label) {
         size_t n1 = mm_scan_fr(in, len, mode, ev1, MAX_EVENTS);
         if (n0 == n1 && !memcmp(ev0, ev1, n0 * sizeof(mm_match_t))) continue;
         bad++;
+        if (g_quiet) continue;
         fprintf(stderr, "MISMATCH mode %d on %s (len %zu): %zu vs %zu events\n",
                 mode, label, len, n0, n1);
         for (size_t i = 0; i < (n0 > n1 ? n0 : n1) && i < 10; i++)
@@ -351,6 +360,33 @@ static int check_input(const char *in, size_t len, const char *label) {
                     i < n1 ? mm_pattern_name(ev1[i].pattern_id) : "-", i < n1 ? ev1[i].start : 0,
                     i < n1 ? ev1[i].length : 0);
     }
+    return bad;
+}
+
+/* A long failed attempt, then a match that starts inside the text it read, where
+ * its state differs from the remembered one: run + join + cut sample + sample. */
+static int chained(void) {
+    static const char *units[] = { "x", "a", "7", "eyJ", "token", "password", "https://b.s3.amazonaws.com/", "x." };
+    static const char *joins[] = { "", "@", "://", "=", "_", "." };
+    char buf[8192];
+    int bad = 0, inputs = 0;
+    for (int s = 0; s < g_n_samples; s++) {
+        if (g_sample_len[s] > 1024) continue;
+        for (int u = 0; u < 8; u++)
+            for (int j = 0; j < 6; j++) {
+                size_t ul = strlen(units[u]), run = 40 + rnd() % 300, n = 0;
+                for (; n < run; n++) buf[n] = units[u][n % ul];
+                for (int again = 0; again < 2; again++) {
+                    size_t jl = strlen(joins[j]), cut = rnd() % (g_sample_len[s] + 1);
+                    memcpy(buf + n, joins[j], jl); n += jl;
+                    memcpy(buf + n, g_samples[s], cut); n += cut;
+                }
+                memcpy(buf + n, g_samples[s], g_sample_len[s]); n += g_sample_len[s];
+                bad += check_input(buf, n, "chained");
+                inputs++;
+            }
+    }
+    printf("  chained: %d inputs x modes 1-3, %d mismatches\n", inputs, bad);
     return bad;
 }
 
@@ -368,6 +404,7 @@ static int differential(const char *corpus_log, size_t log_len,
     for (int s = 0; s < g_n_samples; s++)
         bad += check_input(g_samples[s], g_sample_len[s], "sample");
     free(buf);
+    bad += chained();
     printf("  differential, seed %llu: %d inputs x modes 1-3, %d mismatches\n",
            (unsigned long long)seed, 2 + n_fuzz + g_n_samples, bad);
     return bad;
@@ -538,6 +575,36 @@ static void build_report(double t_init, double t_rev) {
     }
     printf("  mm_init %.2f ms, reversed programs %.2f ms; program size %zu KB forward, %zu KB reversed\n",
            t_init * 1e3, t_rev * 1e3, fwd >> 10, rev >> 10);
+    int always_nfa = 0;
+    for (int p = 0; p < g_eng_n; p++)
+        always_nfa += !g_eng[p].use_dfa || (g_eng[p].has_eol && g_eng[p].max_len == LEN_UNBOUNDED);
+    printf("  patterns always on the NFA, where the memo cannot help: %d of %d\n", always_nfa, g_eng_n);
+}
+
+/* Two shapes no built-in has, on their own: an unbounded pattern ending in $
+ * (always on the NFA) and a short match that reads far past its end. */
+static void limits_table(void) {
+    static const struct { int custom; char unit; } cases[] = { { 1, 'x' }, { 6, 'a' } };
+    enum { N = 1 << 14 };
+    char *b = malloc(N);
+    printf("  8 KB -> 16 KB (ms)\n");
+    for (int c = 0; c < 2; c++) {
+        memset(b, cases[c].unit, N);
+        for (int mode = 0; mode <= 3; mode++) {
+            double t[2] = { 1e9, 1e9 };
+            for (int r = 0; r < 6; r++)
+                for (int k = 0; k < 2; k++) {
+                    double t0 = now();
+                    scan_mode(mode, NUM_PATTERNS + cases[c].custom, thread_state(), b, (size_t)N >> (1 - k),
+                              ev0, MAX_EVENTS, 0);
+                    t0 = now() - t0;
+                    if (r && t0 < t[k]) t[k] = t0;
+                }
+            printf("  %-14s on %c..  mode %d %9.3f %9.3f  ratio %5.2f\n", CUSTOMS[cases[c].custom].re,
+                   cases[c].unit, mode, t[0] * 1e3, t[1] * 1e3, t[1] / t[0]);
+        }
+    }
+    free(b);
 }
 
 /* One call on the whole input, no windows (question 5). */
@@ -585,6 +652,7 @@ int main(int argc, char **argv) {
     int n_fuzz = argc > 5 ? atoi(argv[5]) : 2000;
     uint64_t seed = argc > 6 ? strtoull(argv[6], NULL, 10) : 1;
     int all = !strcmp(part, "all"), bad = 0;
+    g_quiet = getenv("SPIKE_QUIET") != NULL;
 #define PART(name) (all || !strcmp(part, name))
     ev0 = malloc(MAX_EVENTS * sizeof(mm_match_t));
     ev1 = malloc(MAX_EVENTS * sizeof(mm_match_t));
@@ -611,6 +679,13 @@ int main(int argc, char **argv) {
         build_rev_all();
         printf("== + %d anchored customs via mm_add (%d engines) ==\n", N_CUSTOMS, g_eng_n);
         bad += differential(log, log_len, json, json_len, n_fuzz, seed);
+    }
+    if (PART("limits")) {
+        if (g_eng_n == NUM_PATTERNS) {
+            for (int c = 0; c < N_CUSTOMS; c++) mm_add(CUSTOMS[c].re, CUSTOMS[c].boundary);
+            build_rev_all();
+        }
+        limits_table();
     }
     return bad ? 1 : 0;
 }

@@ -5,7 +5,7 @@
 #
 #   benchmark/run_spike_fwd_rev.sh [part] [n_fuzz] [seed]
 #
-# part: all (default), diff, shapes, whole, corpus, cost, runs, or build (compile only,
+# part: all (default), diff, shapes, whole, corpus, cost, runs, limits, or build (compile only,
 # then run benchmark/spike_out/spike_fwd_rev directly, e.g. several diff seeds at once).
 # The worst-case search counts DFA steps instead of time:
 #   benchmark/spike_out/spike_steps <corpora> <samples> prefixes [shards] [shard]
@@ -55,7 +55,8 @@ ARGS = ("(int p, scan_state_t *state, const char *input, size_t len,\n"
 SLOW = "static __attribute__((noinline)) size_t "
 
 # Modes 2 and 3: today's loop, handing the rest of the input to a slow function
-# after the first failed attempt longer than LAZY_THRESHOLD.
+# after the first attempt that read more than LAZY_THRESHOLD bytes for nothing:
+# all of a failed attempt, or what a match read past its own end.
 patch(SIG, "static size_t scan_one_lazy" + ARGS + "int mode) {")
 patch("        } else {\n            pos++;\n        }\n    }\n    return count;",
       "        } else {\n"
@@ -63,6 +64,10 @@ patch("        } else {\n            pos++;\n        }\n    }\n    return count;
       "                return scan_rest(mode, p, state, input, len, out, max, count, pos + 1);\n"
       "            pos++;\n"
       "        }\n    }\n    return count;")
+patch("            pos = (span == 0) ? pos + 1 : resume;\n",
+      "            pos = (span == 0) ? pos + 1 : resume;\n"
+      "            if (sp > pos + LAZY_THRESHOLD)\n"
+      "                return scan_rest(mode, p, state, input, len, out, max, count, pos);\n")
 lazy = fn
 
 # Reverse gate: skip positions where no match can start (after today's filters ran).
@@ -115,7 +120,7 @@ patch("""            int st = 0;
                 while (st != DFA_DEAD) {
                     if (d->matched[st] && sp - pos >= eng->min_len) match_end = sp;
                     if (sp >= m_lo) {
-                        if (sp < m_hi) { if (memo[sp] == st) break; }
+                        if (sp < m_hi) { if (MEMO_HIT(memo[sp], st)) break; }
                         else m_hi = sp + 1;
                         memo[sp] = st;
                     }
@@ -154,6 +159,7 @@ build spike_fwd_rev ""
 build spike_steps "-DCOUNT_STEPS"
 build spike_t256 "-DLAZY_THRESHOLD=256"
 build spike_t64 "-DLAZY_THRESHOLD=64"
+build spike_broken "-DMEMO_HIT(a,b)=1"
 
 [ "${1:-all}" = build ] && exit 0
 "$OUT/spike_fwd_rev" "$OUT/corpus_log.bin" "$OUT/corpus_json.bin" "$OUT/samples.bin" "${1:-all}" "${2:-2000}" "${3:-1}"
