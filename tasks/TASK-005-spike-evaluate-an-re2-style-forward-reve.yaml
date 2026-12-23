@@ -70,3 +70,7 @@ notes:
     that read past their end), targeted inputs plus a broken-memo build that must fail, a 5% pass line
     in TASK-006, and the note on the lost 5,000-input output. The hand-over now also covers matches that
     read far past their end, so all numbers were taken again. Sent back for a second look.'
+- at: 2026-12-23 18:35
+  text: 'REVIEW: PASS — second round, on the final design: broken memo is caught, 0 differences in 2,000,000
+    extra runs of the after-match hand-over. Its last findings (reverse DFA size, unsaved threshold and
+    limits runs, two TASK-006 criteria) were corrected afterwards and only change the docs.'

@@ -100,9 +100,9 @@ hand-over, at thresholds 32 to 256, cost +2% to +7% against today.
 
 | run length | today | memo, 256 | memo, 64 | memo, 32 |
 |---|---|---|---|---|
-| 60 | 42 ms | 44 ms | 42 ms | 16 ms |
-| 250 | 144 ms | 149 ms | 17 ms | 12 ms |
-| 1000 | 544 ms | 45 ms | 12 ms | 11 ms |
+| 60 | 39 ms | 38 ms | 39 ms | 15 ms |
+| 250 | 136 ms | 132 ms | 16 ms | 11 ms |
+| 1000 | 510 ms | 41 ms | 11 ms | 10 ms |
 
 Below the threshold nothing changes, so a low one matters. In the earlier runs 32 cost no more
 than 256 on normal text.
@@ -115,9 +115,9 @@ than 256 on normal text.
    are separate functions and are not touched. The question's three-DFA design was not needed.
 2. **What does the reversed program cost?** Swapping the children of each concatenation and
    reusing `emit_node` is enough. It takes 1 ms at load and a second 412 KB of programs. The
-   reverse DFA reaches 5,500 to 6,600 states if every pattern triggers it, at 1 KB each: up to
-   6.6 MB per thread, so it would need a cap. The memo needs neither, only 4 bytes per input
-   byte (256 KB per thread for a 64 KB window), allocated the first time it is needed.
+   reverse DFA reached about 7,400 states on these inputs, at 1 KB each: about 7.4 MB per thread.
+   Other inputs can add more, so it would need a cap. The memo needs neither, only 4 bytes per
+   input byte (256 KB per thread for a 64 KB window), allocated the first time it is needed.
 3. **Does it hold for custom patterns?** It gives the same output for the 7 tried, but
    `add_pattern` patterns do not use this engine: they run through POSIX `regexec`. Neither
    option speeds them up.
@@ -136,7 +136,7 @@ limits future patterns, not today's. 8 KB → 16 KB, one pattern:
 
 | pattern, input | today | 3b on demand | 1 memo |
 |---|---|---|---|
-| `[a-z]+_[0-9]+$` on `x…` | 2,313 ms, ratio 4.0 | 0.3 ms, ratio 2.0 | **2,236 ms, ratio 4.0** |
+| `[a-z]+_[0-9]+$` on `x…` | 2,248 ms, ratio 4.0 | 0.3 ms, ratio 2.0 | **2,205 ms, ratio 4.0** |
 | `a([ax]*b)?` on `a…` | 256 ms, ratio 4.0 | **256 ms, ratio 4.0** | 0.2 ms, ratio 2.0 |
 
 - **An unbounded pattern ending in `$`** always runs on the NFA, which has no single state to
@@ -157,7 +157,7 @@ New built-ins should be run through the search.
 | Normal text, final design | +2% to +4% | −12% to +2% |
 | Worst case for the built-ins | linear, `jwt` constant stays | linear, 1.3 to 2.3 times faster, 10 times on `eyJ…` |
 | New code | about 50 lines around one loop | a reversed compiler path, a second lazy DFA, a gate |
-| Extra memory per thread | 4 bytes per input byte, on demand | 1 byte per input byte, plus up to 6.6 MB of DFA that needs a cap |
+| Extra memory per thread | 4 bytes per input byte, on demand | 1 byte per input byte, plus a DFA that reached 7.4 MB and needs a cap |
 
 The gain that matters is from minutes to milliseconds, and both give it. The reverse pass is
 faster on hostile input and on JSON, but it adds a second automaton to maintain. If the memo
