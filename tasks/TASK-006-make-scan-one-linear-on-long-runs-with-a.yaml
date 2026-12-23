@@ -4,30 +4,48 @@ type: perf
 status: todo
 priority: high
 created: '2026-12-13'
-updated: '2026-12-13'
+updated: '2026-12-23'
 branch: null
 depends_on:
 - TASK-005
-context: "Option 1, chosen by the user 2026-12-13. Waits on the TASK-005 spike: if it recommends\nthe\
-  \ forward+reverse engine (option 3) and the user picks that, this task may be cancelled.\nProfiling\
-  \ facts and cause: see TASK-005 context (only `email` and `uri_with_password` are\nquadratic; scan_one\
-  \ restarts per start byte; matcher.c ~954-1067).\n\nIdea: when a DFA attempt from pos fails, record\
-  \ the DFA state it reached at each position.\nA later attempt that reaches the same state at the same\
-  \ position must also fail, so stop\nit there. Reason: the future from (position, state) is identical,\
-  \ and a later start only\nmakes spans shorter, so min_len cannot rescue a match the earlier attempt\
-  \ rejected.\nReasoned, not yet tested.\n- Needs a per-thread scratch buffer sized to the input, grown\
-  \ once and reused: the\n  zero-allocation gate (benchmark/ci_alloc_gate.c) must stay green.\n- Does\
-  \ not cover the NFA path (near-EOL, boundary-wrapped at pos 0): check whether that matters.\n- Option\
-  \ 2 (jump to the end of the leading-class run, for these two patterns only) is\n  rejected as an engine\
-  \ fix."
+context: |-
+  Option 1, confirmed by the user 2026-12-23 after the TASK-005 spike. Findings, tables and
+  limits: docs/spikes/TASK-005-forward-reverse-scan.md. Working prototype: scan_one_memo in
+  benchmark/run_spike_fwd_rev.sh (a patched copy of scan_one).
+
+  Problem: scan_one restarts at every start byte and runs the DFA until it dies, so a long run
+  that never matches costs time quadratic in its length. Four built-ins are affected:
+  - email and uri_with_password on 'x…x', 'x…x@x', 'a…a://b'
+  - keyname_anchored_secret on 'tokentoken…'
+  - aws_s3_presigned_url on 'https://mybucket.s3.amazonaws.com/' repeated
+
+  Design measured in the spike:
+  - Keep today's loop. After the first failed attempt longer than 32 bytes, hand the rest of the
+    input to a separate noinline function. The checks cost 16% on normal text inside the hot
+    loop, and about 5% (2 to 7% across runs) with the hand-over.
+  - That function records the DFA state of each attempt at each position and stops an attempt
+    that reaches a recorded state at the same position. The future from (position, state) is
+    identical, and a later start only makes spans shorter, so min_len cannot rescue it.
+  - After a match, forget the states up to its end.
+  - Memory: 4 bytes per input byte per thread, allocated the first time it is needed and reused.
+
+  Known limits:
+  - jwt on 'eyJeyJ…' stays at about 84 steps per byte (bounded segments, linear).
+  - The memo keeps one state per position. No built-in was quadratic in 15,603 repeated-text
+    inputs, but that is not a proof for every possible pattern.
+  - Custom patterns use POSIX regexec, not this engine, and get no faster.
+  - The prototype stops when scan_one changes: decide whether to delete it here.
 acceptance_criteria:
-- email and uri_with_password show a 16 KB→32 KB time ratio of about 2 on 'x…x', 'x…x@x' and 'a…a://b'
-- Output is byte-identical to the current engine on the full spec suite and a differential fuzz
-- A timing-ratio spec in chunking_spec.rb (32 KB vs 16 KB run, ratio < 3) guards it, like the linear mm_resolve
-  one
-- benchmark/ci_alloc_gate.c passes (no steady-state allocation)
-- Throughput on the realistic benchmark corpus is not worse than before
-- CHANGELOG.md has a Fixed entry under [Unreleased]; the TODO.md quadratic-engine entry moves to DONE.md,
-  with a note on whether CHUNK_SIZE is still needed
+- All four patterns show a 16 KB→32 KB time ratio of about 2 on 'x…x', 'x…x@x', 'a…a://b', 'tokentoken…'
+  and a repeated S3 host
+- Output is byte-identical to the current engine on the full spec suite and a differential fuzz that
+  includes repeated pattern openings
+- Timing-ratio specs in chunking_spec.rb (32 KB vs 16 KB, ratio < 3) guard an 'x' run, 'tokentoken…'
+  and a repeated S3 host, like the linear mm_resolve one
+- benchmark/ci_alloc_gate.c passes (no steady-state allocation) and the ASan/UBSan fuzz is clean
+- Throughput on the log and JSON corpora is at most about 5% lower than before (accepted by the user
+  2026-12-23); a larger loss goes back to the user before merging
+- CHANGELOG.md has a Fixed entry under [Unreleased] that states the cost on normal text; the TODO.md
+  quadratic-engine entry moves to DONE.md, with a note on whether CHUNK_SIZE is still needed
 plan: []
 notes: []

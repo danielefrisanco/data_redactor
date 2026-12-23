@@ -1,6 +1,6 @@
 # TASK-005 spike: a linear scan for the engine
 
-**Status: complete, decision pending.** Measured 2026-12-13 and 2026-12-23 against
+**Status: complete. The user chose option 1 on 2026-12-23.** Measured 2026-12-13 and 2026-12-23 against
 `scan_one` as it is on `main` after 0.18.1's TASK-008.
 
 **Recommendation: option 1, the failed-state memo (TASK-006), with a hand-over after a
@@ -62,9 +62,9 @@ random inputs for modes 1 and 2.
 | random base64 | 1.87 | 1.90 | 2.00 | 2.07 |
 
 A search over 15,603 inputs (every sample cut at each word start, at every length up to 48,
-repeated to 4 KB), counting DFA steps per pattern, found nothing quadratic with 3b or the
-memo. That search ran at threshold 256; the worst was `email` at 71 steps per byte, and
-`jwt` at 84 with the memo.
+repeated to 4 KB), counting DFA steps per pattern at the final threshold, found nothing
+quadratic with 3b or the memo. The worst was `jwt` at 84 steps per byte with the memo;
+`email` reached 23 with either.
 
 **Normal text**, 1 MB, best of 15, runs rotated. "Copy" is today's code compiled the same way
 as the prototypes, to rule out an effect of the copying; it stayed within 2.4% of today in every run.
@@ -131,22 +131,21 @@ text.
 
 The gain that matters is from minutes to milliseconds, and both give it. The reverse pass is
 faster on hostile input, but it adds a second automaton to maintain. If the memo ever proves
-too slow, it can replace the slow function without touching the fast path.
+too slow, the reverse pass can take its place in the slow function without touching the fast
+path.
 
 **Not proven:** the memo keeps one state per position. A pattern whose attempts reach
 different states at the same position, over and over, could still be slow. None of the
 built-ins did in the search above. New patterns should be checked with it.
 
-## If option 1 is chosen
+## What follows
 
-- TASK-006 names only `email` and `uri_with_password`. It should also cover
-  `keyname_anchored_secret` and `aws_s3_presigned_url`, with timing-ratio specs on
-  `tokentoken…` and repeated S3 hosts.
-- Its criterion "throughput is not worse than before" does not hold as written: expect about
-  5% on normal text. Either accept a limit or tune further.
+- TASK-006 now covers all four patterns, with timing-ratio specs on an `x` run, `tokentoken…`
+  and a repeated S3 host. It accepts about 5% on normal text instead of "not worse than before".
 - The TODO.md entry still suspects `aws_secret_access_key` and the digit patterns. They are not
-  quadratic.
+  quadratic. TASK-006 or TASK-007, whichever ships first, corrects it.
 - TASK-007 has to list the four patterns if it ships before TASK-006.
+- The prototype stops working once `scan_one` changes, so TASK-006 decides whether to delete it.
 
 ## Reproducing
 

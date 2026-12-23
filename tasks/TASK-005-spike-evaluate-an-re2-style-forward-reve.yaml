@@ -62,3 +62,6 @@ notes:
   text: 'Findings complete, recommendation: option 1 (failed-state memo, TASK-006) with a hand-over after
     a 32-byte failed attempt. Both options: 0 mismatches, linear, about 5% on normal text. Four built-ins
     are quadratic, not two (also keyname_anchored and aws_s3_presigned_url). Waiting for the user''s decision.'
+- at: 2026-12-23 18:15
+  text: 'ANSWER: user chose option 1 (memo, TASK-006) and accepted about 5% on normal text. Worst-case
+    search repeated at the final 32-byte threshold: 15603 inputs, nothing quadratic with either option.'
