@@ -135,3 +135,9 @@ notes:
     but main also needs 21 s for that pattern on ordinary words). It is stated in CHANGELOG.md and DONE.md.
     Dead ends: searching a pattern without its boundary first (quadratic). Not checked: musl build, GitHub
     wiki.'
+- at: 2026-12-23 21:30
+  text: 'handoff addition: Open question for the user, not answered yet (they had to leave): accept the
+    remaining slow case (text packed with secrets under 512 characters)? Claude recommends accepting it,
+    because [^,]+x is just as slow on main with ordinary words. Ask this first on resume, before the fourth
+    review. Keep baseline_main/ until that review passes. The third review''s full verdict was summarised
+    to the user, not shown word for word.'
