@@ -1,7 +1,7 @@
 id: TASK-005
 title: 'Spike: evaluate an RE2-style forward+reverse linear scan for the engine'
 type: spike
-status: in_progress
+status: review
 priority: high
 created: '2026-12-13'
 updated: '2026-12-23'
@@ -65,3 +65,8 @@ notes:
 - at: 2026-12-23 18:15
   text: 'ANSWER: user chose option 1 (memo, TASK-006) and accepted about 5% on normal text. Worst-case
     search repeated at the final 32-byte threshold: 15603 inputs, nothing quadratic with either option.'
+- at: 2026-12-23 18:28
+  text: 'REVIEW round 1: PASS with four findings, all addressed: limits section (NFA patterns, matches
+    that read past their end), targeted inputs plus a broken-memo build that must fail, a 5% pass line
+    in TASK-006, and the note on the lost 5,000-input output. The hand-over now also covers matches that
+    read far past their end, so all numbers were taken again. Sent back for a second look.'

@@ -20,9 +20,10 @@ context: |-
   - aws_s3_presigned_url on 'https://mybucket.s3.amazonaws.com/' repeated
 
   Design measured in the spike:
-  - Keep today's loop. After the first failed attempt longer than 32 bytes, hand the rest of the
-    input to a separate noinline function. The checks cost 16% on normal text inside the hot
-    loop, and about 5% (2 to 7% across runs) with the hand-over.
+  - Keep today's loop. After the first attempt that reads more than 32 bytes for nothing (all of
+    a failed attempt, or what a match read past its own end), hand the rest of the input to a
+    separate noinline function. The checks cost 16% on normal text inside the hot loop, and 2 to
+    4% with the final hand-over (up to 7% in earlier versions).
   - That function records the DFA state of each attempt at each position and stops an attempt
     that reaches a recorded state at the same position. The future from (position, state) is
     identical, and a later start only makes spans shorter, so min_len cannot rescue it.
@@ -31,6 +32,8 @@ context: |-
 
   Known limits:
   - jwt on 'eyJeyJ…' stays at about 84 steps per byte (bounded segments, linear).
+  - The NFA path is not covered: an unbounded pattern ending in `$` stays quadratic. No built-in
+    is one (0 of 89 always run on the NFA), so this limits future patterns.
   - The memo keeps one state per position. No built-in was quadratic in 15,603 repeated-text
     inputs, but that is not a proof for every possible pattern.
   - Custom patterns use POSIX regexec, not this engine, and get no faster.
@@ -39,12 +42,14 @@ acceptance_criteria:
 - All four patterns show a 16 KB→32 KB time ratio of about 2 on 'x…x', 'x…x@x', 'a…a://b', 'tokentoken…'
   and a repeated S3 host
 - Output is byte-identical to the current engine on the full spec suite and a differential fuzz that
-  includes repeated pattern openings
+  includes repeated pattern openings and matches starting inside text a failed attempt already read
+- That fuzz is shown to fail when the memo is broken on purpose to ignore the state
 - Timing-ratio specs in chunking_spec.rb (32 KB vs 16 KB, ratio < 3) guard an 'x' run, 'tokentoken…'
   and a repeated S3 host, like the linear mm_resolve one
 - benchmark/ci_alloc_gate.c passes (no steady-state allocation) and the ASan/UBSan fuzz is clean
-- Throughput on the log and JSON corpora is at most about 5% lower than before (accepted by the user
-  2026-12-23); a larger loss goes back to the user before merging
+- On the 1 MB log and JSON corpora the new engine is at most 5% slower than the old one on each, taking
+  the median of 3 comparisons, each the best of 15 runs with the two engines alternating; a larger loss
+  goes back to the user before merging
 - CHANGELOG.md has a Fixed entry under [Unreleased] that states the cost on normal text; the TODO.md
   quadratic-engine entry moves to DONE.md, with a note on whether CHUNK_SIZE is still needed
 plan: []
