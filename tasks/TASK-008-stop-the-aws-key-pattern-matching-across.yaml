@@ -1,7 +1,7 @@
 id: TASK-008
 title: Stop the AWS key pattern matching across = and leaking value tails
 type: fix
-status: in_progress
+status: done
 priority: high
 created: '2026-12-23'
 updated: '2026-12-23'
@@ -88,3 +88,10 @@ notes:
   text: 'ANSWER (user, 2026-12-23): finish with the custom-pattern limit documented; the last criterion
     now covers built-in patterns only. The custom-pattern fix is TASK-009, which blocks the 0.18.1 release
     and is not started yet.'
+- at: 2026-12-23 17:32
+  text: 'REVIEW: PASS — third review; built-in tokens stay hidden, docs state the custom-pattern limit;
+    two wording suggestions applied'
+- at: 2026-12-23 17:32
+  text: 'done — criteria verified by 471 specs, the resolver oracle, alloc gate, ASan fuzz, a 40000-input
+    comparison against main and alternated timings; reviewer PASS. User: push the branch and open the
+    PR; do not release 0.18.1 before TASK-009.'
