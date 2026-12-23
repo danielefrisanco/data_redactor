@@ -1,124 +1,156 @@
-# TASK-005 spike: forward+reverse linear scan for the engine
+# TASK-005 spike: a linear scan for the engine
 
-**Status: DRAFT.** The measurements below come from the first prototype run (2026-12-13).
-Still open: the 5000-input differential run, a repeated corpus timing, an option 1
-prototype, the answers to questions 1–5, and the recommendation.
+**Status: complete, decision pending.** Measured 2026-12-13 and 2026-12-23 against
+`scan_one` as it is on `main` after 0.18.1's TASK-008.
+
+**Recommendation: option 1, the failed-state memo (TASK-006), with a hand-over after a
+failed attempt longer than 32 bytes.** Both candidates give today's exact output and are
+linear on every shape tried. They cost the same on normal text, so the simpler one wins.
 
 ## Problem
 
-`scan_one` (ext/data_redactor/matcher.c) restarts at every start byte and runs the DFA
-until it dies. Two built-ins begin with an unbounded class, which keeps the DFA alive
-across a long run, so each call costs time quadratic in the run length. They are
-`uri_with_password` (#5) and `email` (#50). Every other built-in pattern is linear
-(profiled with 16 KB vs 32 KB inputs, one pattern at a time).
+`scan_one` (`ext/data_redactor/matcher.c`) tries a match at every start byte and runs the
+DFA until it dies. When a failed attempt runs far, the next start repeats almost all of
+it, and the cost is quadratic in the length of the run.
 
-## Prototype
+**Four built-ins are affected, not two.** The first profiling used runs of one letter and
+found `email` and `uri_with_password`. Repeating a pattern's own opening text finds two
+more:
 
-Files: `benchmark/spike_fwd_rev.c`, `benchmark/run_spike_fwd_rev.sh`,
-`benchmark/spike_fwd_rev_samples.rb`. Nothing under `ext/` changes.
+| pattern | input that triggers it | 32 KB, or steps per byte at 4 KB |
+|---|---|---|
+| `email`, `uri_with_password` | `xxxx…` | 2.3 s for the two at 32 KB |
+| `keyname_anchored_secret` | `tokentoken…` | 410 steps per byte, doubles with the size |
+| `aws_s3_presigned_url` | `https://mybucket.s3.amazonaws.com/` repeated | 61 steps per byte, doubles with the size |
 
-- The prototype reverses each pattern's AST (it swaps CONCAT children) and compiles it
-  with the existing `emit_node`.
-- The reversed program runs as an unanchored reverse lazy DFA from the end of the input.
-  It fills a `starts[]` map of the positions where a match can start.
-- Anchors count as always true, so the map is a superset of the real starts, which is
-  safe.
-- The forward scan is today's `scan_one`, copied unchanged and spliced at build time. It
-  gets one added gate that skips positions where `starts[pos] == 0`.
-- Modes:
-  - 0: today's engine.
-  - 1: the reverse pass runs before every scan.
-  - 2: lazy; the reverse pass runs only after the first failed attempt longer than
-    256 bytes.
+`jwt` on `eyJeyJ…` costs up to 84 steps per byte, but that is a constant: its segments are
+capped at 255.
 
-Run it with `benchmark/run_spike_fwd_rev.sh [n_fuzz]`. Temporary data goes to
-`benchmark/spike_out/`, which is untracked.
+## Options measured
 
-## Results so far (first run, 200 fuzz inputs)
+Both keep today's loop and hand the rest of the input to a separate slow function after the
+first failed attempt longer than a threshold. An earlier version had the checks inside the
+hot loop and cost 9% (reverse) and 16% (memo) on normal text; the hand-over removed most of
+that.
 
-**Differential check against today's engine:** 616 inputs (the log corpus, the JSON
-corpus, 200 fuzz inputs and 106 spec samples), for modes 1 and 2:
+- **Option 1, memo (mode 3).** Remember the DFA state each attempt had at each position. A
+  later attempt in the same state at the same position has the same future, and its span is
+  shorter, so `min_len` cannot rescue it: stop there. After a match, forget the states up to
+  its end.
+- **Option 3a, reverse pass always (mode 1).** Run the reversed pattern backwards over the
+  input first, marking every position where a match can start; skip the others.
+- **Option 3b, reverse pass on demand (mode 2).** The same, but only after the hand-over.
 
-- 89 built-in patterns: **0 mismatches**.
-- Built-ins plus 6 anchored custom patterns added with `mm_add`: **0 mismatches**.
+Option 2 (skip the leading run for two patterns) was rejected as an engine fix, and the two
+new patterns confirm it: it would not have covered them. Option 4 is to change nothing.
 
-**Adversarial shapes**, 16 KB → 32 KB (a ratio near 4 means quadratic, near 2 means
-linear):
+## Results
 
-| shape | mode 0 (today) | mode 1 (always) | mode 2 (lazy) |
+**Output.** 0 mismatches against today's engine for modes 1, 2 and 3, at the final
+threshold: 1,500 random inputs (10 seeds), 106 spec samples and both 1 MB corpora, each with
+the 89 built-ins and again with 6 anchored patterns added. The random inputs include runs of
+`token`, `password`, `eyJ`, `https://` and S3 hosts. The first design also passed 5,000
+random inputs for modes 1 and 2.
+
+**Linearity**, 16 KB → 32 KB (4 is quadratic, 2 is linear):
+
+| shape | today | 3a always | 3b on demand | 1 memo |
+|---|---|---|---|---|
+| `x…x` | 3.97 | 1.73 | 1.96 | 2.02 |
+| `x…x@x` | 4.12 | 1.92 | 1.98 | 1.99 |
+| `a…a://b` | 4.09 | 1.87 | 1.82 | 1.99 |
+| random base64 | 1.87 | 1.90 | 2.00 | 2.07 |
+
+A search over 15,603 inputs (every sample cut at each word start, at every length up to 48,
+repeated to 4 KB), counting DFA steps per pattern, found nothing quadratic with 3b or the
+memo. That search ran at threshold 256; the worst was `email` at 71 steps per byte, and
+`jwt` at 84 with the memo.
+
+**Normal text**, 1 MB, best of 15, runs rotated. "Copy" is today's code compiled the same way
+as the prototypes, to rule out an effect of the copying; it stayed within 2.4% of today in every run.
+
+| corpus | today | 3a always | 3b on demand | 1 memo |
+|---|---|---|---|---|
+| log | 106.6 ms | +50% | +5.1% | +4.4% |
+| JSON | 100.1 ms | +54% | −10.1% | +5.6% |
+
+Across five runs at thresholds 32 to 256 the memo cost between +2% and +7%, and 3b between −10%
+and +6%. The difference between them on the log corpus is within that spread.
+
+**One call on 1 MB, no windows:**
+
+| input | today | 3b on demand | 1 memo |
 |---|---|---|---|
-| `x…x` | 3.97 (2209 ms) | 1.78 (5.1 ms) | 2.01 (1.1 ms) |
-| `x…x@x` | 3.95 (2203 ms) | 1.87 (5.1 ms) | 2.01 (1.0 ms) |
-| `a…a://b` | 4.02 (2193 ms) | 1.84 (5.2 ms) | 1.98 (1.2 ms) |
-| random base64 | 1.92 (11.6 ms) | 1.85 (5.5 ms) | 1.83 (4.2 ms) |
+| `x…x` | about 34 min (extrapolated in TODO.md) | 33 ms | 45 ms |
+| `passwordpassword…` | not measured | 40 ms | 57 ms |
+| `eyJeyJ…` | not measured | 47 ms | 461 ms (`jwt`'s constant) |
+| random base64 | not measured | 116 ms | 148 ms |
+| log | not measured | 111 ms | 110 ms |
 
-**Realistic corpus** (1 MB each):
+**Threshold**, 256 KB of `x` runs of one length:
 
-| corpus | mode 0 | mode 1 | mode 2 |
-|---|---|---|---|
-| log | 110.5 ms (9.0 MB/s) | 153.9 ms (6.5 MB/s) | 117.3 ms (8.5 MB/s) |
-| JSON | 101.2 ms (9.9 MB/s) | 153.6 ms (6.5 MB/s) | 107.3 ms (9.3 MB/s) |
+| run length | today | memo, 256 | memo, 64 | memo, 32 |
+|---|---|---|---|---|
+| 60 | 40 ms | 43 ms | 42 ms | 16 ms |
+| 250 | 135 ms | 149 ms | 17 ms | 11 ms |
+| 1000 | 504 ms | 57 ms | 12 ms | 10 ms |
 
-In mode 2 the reverse pass never triggered on either corpus. The +6% is either noise or
-the cost of the copied function, and has not been re-measured yet.
+Below the threshold nothing changes, so a low one matters. 32 cost no more than 256 on normal
+text.
 
-**Reverse DFA size:** 5314 states in total across all patterns, and 536 for `jwt` alone,
-at 1 KB per transition row. That is about 5 MB per thread if every reverse DFA is built,
-so a cache cap would be needed.
+## Questions
 
-## Options (none chosen yet)
+1. **Does it reproduce `scan_one` byte for byte?** Yes in every check above. The forward scan
+   is today's code, so resuming, trimming, `min_len`, anchors and the NFA fallback stay as they
+   are; both options only skip attempts that would have failed. The digit and IBAN group passes
+   are separate functions and are not touched. The question's three-DFA design was not needed.
+2. **What does the reversed program cost?** Swapping the children of each concatenation and
+   reusing `emit_node` is enough. It takes 0.9 ms at load and a second 412 KB of programs. The
+   reverse DFA reaches 5,500 to 6,600 states if every pattern triggers it, at 1 KB each: up to
+   6.6 MB per thread, so it would need a cap. The memo needs neither, only 4 bytes per input
+   byte (256 KB per thread for a 64 KB window), allocated the first time it is needed.
+3. **Does it hold for custom patterns?** It gives the same output for the 6 tried, but
+   `add_pattern` patterns do not use this engine: they run through POSIX `regexec`. Neither
+   option speeds them up.
+4. **Throughput and linearity?** See the tables.
+5. **Can the built-ins drop the windows?** Time no longer prevents it, but two things still do:
+   the output buffer is sized at 11 bytes per input byte (default placeholder) and the event buffer at 6, for
+   the whole call, and custom patterns share the same call. What a linear scan allows at once
+   is a much larger overlap, and a window that grows without a quadratic penalty, which closes
+   most of the long-match leak at cuts. Dropping the windows is a separate task.
 
-**Option 1: failed-attempt memo (TASK-006)**
-- How it works: when an attempt fails, record the DFA state it reached at each position.
-  A later attempt that reaches the same state at the same position must also fail: it
-  starts later, so its span is shorter and `min_len` cannot rescue it. Stop that attempt
-  there.
-- Pros:
-  - Small change inside `scan_one`.
-  - No second compiled program and no extra DFA cache.
-  - Memory is one int per input byte, in a reusable buffer.
-- Cons:
-  - Not prototyped or measured yet.
-  - Does not cover the NFA fallback path (boundary-wrapped patterns at pos 0, and near
-    end of line). Whether that matters is not checked.
+## Why option 1
 
-**Option 2: skip to the end of the leading run for `email` / `uri_with_password`**
-- Rejected as an engine fix.
-- Kept only as advice to users: `except: ["email", "uri_with_password"]` (TASK-007).
+| | memo | reverse on demand |
+|---|---|---|
+| Output identical | yes | yes |
+| Normal text | +2% to +7% | −10% to +6% |
+| Worst case | linear, `jwt` constant stays | linear, 1.3 to 2.3 times faster, 10 times on `eyJ…` |
+| New code | about 50 lines around one loop | a reversed compiler path, a second lazy DFA, a gate |
+| Extra memory per thread | 4 bytes per input byte, on demand | 1 byte per input byte, plus up to 6.6 MB of DFA that needs a cap |
 
-**Option 3a: reverse pass every time (mode 1)**
-- Measured: 0 mismatches, and all four shapes are linear.
-- Cons:
-  - About 45% slower on the realistic corpus.
-  - A second compiled program per pattern.
-  - Reverse DFAs with no cap (about 5 MB).
-  - A start map of one byte per input byte on every call.
+The gain that matters is from minutes to milliseconds, and both give it. The reverse pass is
+faster on hostile input, but it adds a second automaton to maintain. If the memo ever proves
+too slow, it can replace the slow function without touching the fast path.
 
-**Option 3b: lazy reverse pass (mode 2)**
-- Measured: 0 mismatches, and all four shapes are linear (about 1 ms at 32 KB).
-- The reverse pass never triggered on the realistic corpus.
-- Cons:
-  - The same extra code and reverse DFA as 3a.
-  - The reverse DFA is built only for patterns that hit a long failed attempt.
-  - The start map is needed only when the pass triggers.
+**Not proven:** the memo keeps one state per position. A pattern whose attempts reach
+different states at the same position, over and over, could still be slow. None of the
+built-ins did in the search above. New patterns should be checked with it.
 
-**Option 4: no engine change**
-- Only document the cost (TASK-007), and keep the 64 KB windows as the cap.
-- Cons: the quadratic cost and the long-match leak at window cuts both stay.
+## If option 1 is chosen
 
-## Notes for finishing
+- TASK-006 names only `email` and `uri_with_password`. It should also cover
+  `keyname_anchored_secret` and `aws_s3_presigned_url`, with timing-ratio specs on
+  `tokentoken…` and repeated S3 hosts.
+- Its criterion "throughput is not worse than before" does not hold as written: expect about
+  5% on normal text. Either accept a limit or tune further.
+- The TODO.md entry still suspects `aws_secret_access_key` and the digit patterns. They are not
+  quadratic.
+- TASK-007 has to list the four patterns if it ships before TASK-006.
 
-- Overscan with the start gate: an attempt from a real start can still run past its
-  match end until the DFA dies.
-  - For `email`, the bytes it runs over after the match cannot contain `@`, which is not
-    a domain character. So the next real start's match reaches past the point where that
-    DFA died. Each byte is then scanned at most about twice. A similar argument holds for
-    `uri_with_password`.
-  - In general this is not proven. Contrived patterns could stay quadratic.
-- Question 3 (custom patterns): user patterns added with `add_pattern` do not use this
-  engine. They go through POSIX `regcomp`/`regexec` (redact.c, scan.c,
-  custom_patterns.c), so the fix only concerns built-ins.
-- Still to answer:
-  - Q2: the cost of compiling the reversed program. It reuses `emit_node`; only an AST
-    reversal is needed.
-  - Q5: whether windowing can be dropped.
+## Reproducing
+
+`benchmark/run_spike_fwd_rev.sh [part]` builds and runs the prototype
+(`benchmark/spike_fwd_rev.c`, samples from `benchmark/spike_fwd_rev_samples.rb`). It copies
+`scan_one` out of `matcher.c` and patches it at build time, so it stops if the engine changes.
+Nothing under `ext/` is modified. Generated files go to `benchmark/spike_out/`, untracked.

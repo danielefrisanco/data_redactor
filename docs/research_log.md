@@ -2623,3 +2623,19 @@ methods agree allocation is not the bottleneck.
 to "a per-call setup cost (O(N) search-string reconstruction)", and the
 instruction-attribution table was added as Table~\ref{tab:profile} with a methods
 footnote disclosing Callgrind-not-perf and the Onigmo stripped-symbol limitation.
+
+## 16. A linear `scan_one` (2026-12-23, TASK-005 spike)
+
+§5 noted the O(N²) worst case of per-start restarts (v15.1) and planned a single-pass rewrite that
+was never done. This spike measured two ways to remove it without changing the output: a reverse
+pass that marks possible match starts, and a memo of the DFA state each failed attempt had at
+each position. Both keep today's loop and hand over to a slow function after a failed attempt
+longer than 32 bytes.
+
+**Result.** Both gave today's exact output on every check and were linear on every shape tried:
+1 MB of `x` in one call drops from an extrapolated 34 minutes to 33 ms (reverse) and 45 ms
+(memo), for about 5% on normal text. The spike also found that four built-ins are quadratic, not
+two: `keyname_anchored_secret` and `aws_s3_presigned_url` are too, when their own opening text
+repeats. The memo is recommended because it is the smaller change.
+
+Full findings, tables and limits: [`spikes/TASK-005-forward-reverse-scan.md`](spikes/TASK-005-forward-reverse-scan.md).

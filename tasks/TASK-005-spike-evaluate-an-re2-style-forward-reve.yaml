@@ -4,7 +4,7 @@ type: spike
 status: in_progress
 priority: high
 created: '2026-12-13'
-updated: '2026-12-13'
+updated: '2026-12-23'
 branch: spike/005-spike-evaluate-an-re2-style-forward-reve
 depends_on: []
 context: "Study and prototype only. No shipped code in ext/. Decides between option 3 (this) and\noption\
@@ -58,3 +58,7 @@ notes:
   text: 'DRAFT findings in docs/spikes/TASK-005-forward-reverse-scan.md (options listed, no recommendation
     yet). Paused by user; next: 5000-fuzz result, re-time corpus mode 2, maybe option 1 prototype, answer
     Q1-5, recommend.'
+- at: 2026-12-23 18:12
+  text: 'Findings complete, recommendation: option 1 (failed-state memo, TASK-006) with a hand-over after
+    a 32-byte failed attempt. Both options: 0 mismatches, linear, about 5% on normal text. Four built-ins
+    are quadratic, not two (also keyname_anchored and aws_s3_presigned_url). Waiting for the user''s decision.'
