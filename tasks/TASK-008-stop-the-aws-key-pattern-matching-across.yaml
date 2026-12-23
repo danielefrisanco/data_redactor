@@ -49,3 +49,17 @@ plan: []
 notes:
 - at: 2026-12-23 16:42
   text: started on fix/008-stop-the-aws-key-pattern-matching-across
+- at: 2026-12-23 16:46
+  text: 'ANSWER (user, 2026-12-23): widen to {40,255}={0,2}. With {40} only, 825 of 20000 random inputs''
+    values of 40+ chars under unrecognised keys kept a longer visible tail than before (length mod 40).
+    With {40,255} none do; the bare-run tail is now in scope up to 255 chars.'
+- at: 2026-12-23 16:50
+  text: 'Existing spec changed: chunking_spec ''keeps the longest secret but not bytes beyond it'' (AKIA
+    + 40 chars) now expects the whole 60-char run redacted, renamed ''takes the whole run, not just its
+    first 40 chars''. No other existing expectation changed. Specs: 463 examples, 0 failures (442 before
+    + 21 new; 12 of the first 16 failed on the old regex). Alloc gate, ASan fuzz: PASS.'
+- at: 2026-12-23 16:50
+  text: 'Comparison, 20000 seeded key=value inputs, old regex vs {40,255}: visible value bytes 677537
+    -> 270938. 628 values less redacted, all under 40 chars after keys the gem does not know (accepted
+    downside); none of 40+ chars. Speed, old/new alternated: 1 MB log 127 -> 118 ms, 1 MB base64 run 372
+    -> 375 ms (noise); lines of only sessionid=<32 hex> 119 -> 146 ms (+23%), see TASK-006.'

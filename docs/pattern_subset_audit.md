@@ -62,7 +62,7 @@ Patterns using unbounded `+`:
 | 7 | `jwt` | `eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+` | 1× `+`, 2× `{n,}` |
 | 9 | `ssh_public_key` | `ssh-(rsa\|ed25519\|ecdsa) [a-zA-Z0-9/+=]{20,}` | 1× `{n,}` |
 | 10 | `bearer_token` | `[Bb]earer [a-zA-Z0-9_.=/+:-]{12,}` | 1× `{n,}` |
-| 15 | `aws_secret_access_key` | `[A-Za-z0-9/+=]{40}` | bounded only — listed for completeness |
+| 15 | `aws_secret_access_key` | `([A-Za-z0-9/+]{40,255}={0,2}\|[A-Za-z0-9/+]{39}=\|[A-Za-z0-9/+]{38}==)` | bounded only — listed for completeness (`[A-Za-z0-9/+=]{40}` before 0.18.1) |
 | 50 | `email` | `[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}` | 2× `+`, 1× `{n,}` |
 | 66 | `finnish_hetu` | `[0-9]{6}[-+A][0-9]{3}[0-9A-Y]` | the `+` here is inside `[-+A]` — literal `+`, not a quantifier (false positive in the count) |
 | 67 | `swedish_personnummer` | `[0-9]{6}[-+][0-9]{4}` | same — literal `+`, not a quantifier |

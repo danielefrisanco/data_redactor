@@ -174,8 +174,8 @@ RSpec.describe DataRedactor do
     end
 
     # The longest-match outcome must be independent of WHICH characters follow the
-    # AKIA prefix: aws_secret_access_key is [A-Za-z0-9/+=]{40}, so any 20-char
-    # suffix from that class forms a valid 40-char secret and the whole span is
+    # AKIA prefix: aws_secret_access_key takes 40+ chars of [A-Za-z0-9/+], so any
+    # 20-char suffix from that class forms a 40-char secret and the whole span is
     # redacted. (Pre-0.15 sequential rewrite redacted only the 20-char prefix.)
     {
       "repeated A"   => "A" * 20,
@@ -195,14 +195,11 @@ RSpec.describe DataRedactor do
       end
     end
 
-    it "keeps the longest secret but not bytes beyond it: AKIA + 40 trailing alnum redacts the first 40" do
-      # aws_secret_access_key is exactly {40}, so on AKIA(20)+40 alnum it claims
-      # [0,40) (the longest single match at start 0); the trailing 20 survive
-      # because no enabled pattern matches them.
+    it "takes the whole run, not just its first 40 chars: AKIA + 40 trailing alnum leaves nothing" do
       input = "AKIAIOSFODNN7EXAMPLE" + ("x" * 40)  # 60 alphanum
       result = DataRedactor.scan(input)
-      expect(result[:matches].map { |m| m[:name] }).to eq(["aws_secret_access_key"])
-      expect(DataRedactor.redact(input)).to eq("[REDACTED]" + ("x" * 20))
+      expect(result[:matches].map { |m| [m[:name], m[:length]] }).to eq([["aws_secret_access_key", 60]])
+      expect(DataRedactor.redact(input)).to eq("[REDACTED]")
     end
 
     it "ties broken by pattern-id: multiple patterns matching the same exact span pick the lowest index" do

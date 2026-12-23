@@ -479,7 +479,7 @@ The table below is a representative sample. Use `DataRedactor.pattern_names` for
 | # | Pattern | Example |
 |---|---|---|
 | — | AWS Access Key ID | `AKIAIOSFODNN7EXAMPLE` |
-| — | AWS Secret Access Key | 40-character base64 string |
+| — | AWS Secret Access Key | 40-character base64 string; longer unbroken runs go whole, up to 255 characters per match |
 | — | Google API Key | `AIzaSyXXXX...` |
 | — | GitHub Personal Access Token | `github_pat_XXXX...` |
 | — | GitHub Classic PAT / OAuth | `ghp_XXXX...` / `gho_XXXX...` |

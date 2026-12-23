@@ -14,6 +14,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `{:password=>"[REDACTED]"}`. String keys (`{"password"=>"…"}`) are not matched.
 
 ### Fixed
+- **Long values after `key=` no longer keep their last characters.** The AWS
+  secret-key pattern accepted `=`, so its 40-character match could start inside
+  the key name and end before the value did: `AWS_SECRET_ACCESS_KEY=<40 chars>`
+  left the last 4 characters visible, and `password=`, `token=` and `api_key=`
+  with a long value left up to 39. It now matches the value only, so the key name
+  also stays readable: `AWS_SECRET_ACCESS_KEY=[REDACTED]`. Unbroken runs longer
+  than 40 characters are redacted whole, up to 255 per match, instead of in
+  40-character blocks that left a tail; `scan` reports one longer match for them.
+  A run over 255 characters can still leave up to 39. **Redacts less in one
+  case:** a value under 40 characters after a key the gem doesn't recognise
+  (`sessionid=<32 hex>`) is no longer redacted. It used to be, mostly, only
+  because key and value together reached 40 characters.
 - **Inputs over 64 KB no longer leak a secret cut by a chunk boundary.** `redact`
   and `scan` split large inputs into 64 KB chunks and scanned each on its own, so
   a token straddling a cut came out in the clear at every cut. A long single line

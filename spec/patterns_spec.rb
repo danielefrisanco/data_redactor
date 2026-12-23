@@ -708,6 +708,72 @@ RSpec.describe DataRedactor do
     end
   end
 
+  # The value must go in full and the key must stay readable: a 40-char AWS block
+  # may not start inside the key name, which would end it before the value does.
+  describe "long values after key=" do
+    aws_doc_key = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+
+    {
+      "password= after other text, 40 chars" => ["ab,password=", "Q" * 40],
+      "password= after other text, 100 chars" => ["ab,password=", "Q" * 100],
+      "password=, 31 chars (key and value make 40)" => ["password=", "Q" * 31],
+      "password=, 32 chars" => ["password=", "Q" * 32],
+      "token=, 50 chars" => ["token=", "Q" * 50],
+      "api_key=, 50 chars" => ["api_key=", "Q" * 50],
+      "AWS_SECRET_ACCESS_KEY=, 40 chars" => ["AWS_SECRET_ACCESS_KEY=", aws_doc_key],
+      "an unrecognised key, 40 chars" => ["SOME_VAR=", aws_doc_key],
+      "a short unrecognised key, 40 chars" => ["sig=", aws_doc_key],
+      "an unrecognised key, 75 chars" => ["signature=", "Q" * 75],
+      "an unrecognised key, 86 chars and == padding" => ["AccountKey=", "#{'Q' * 86}=="],
+      "an unrecognised key, 255 chars" => ["signature=", "Q" * 255],
+    }.each do |label, (key, value)|
+      it "redacts the whole value and keeps the key: #{label}" do
+        expect(DataRedactor.redact("#{key}#{value}")).to eq("#{key}[REDACTED]")
+        expect(DataRedactor.redact("#{key}#{value} end")).to eq("#{key}[REDACTED] end")
+      end
+    end
+
+    it "redacts both sides of an = inside a value" do
+      expect(DataRedactor.redact("token=abcdef=#{'D' * 40}")).to eq("token=[REDACTED]=[REDACTED]")
+    end
+
+    it "reports the value's own span in scan" do
+      match = DataRedactor.scan("AWS_SECRET_ACCESS_KEY=#{aws_doc_key}")[:matches]
+      expect(match.map { |m| [m[:tag], m[:value], m[:start]] }).to eq([[:credentials, aws_doc_key, 22]])
+    end
+
+    {
+      "unpadded" => aws_doc_key,
+      "ending in =" => "#{'Q' * 39}=",
+      "ending in ==" => "#{'Q' * 38}==",
+    }.each do |label, value|
+      it "still redacts a bare 40-char value #{label}" do
+        expect(DataRedactor.redact("x #{value} y")).to eq("x [REDACTED] y")
+      end
+    end
+
+    it "leaves no tail on a bare run of 41 to 255 chars" do
+      [41, 79, 81, 255].each do |n|
+        expect(DataRedactor.redact("x #{'Q' * n} y")).to eq("x [REDACTED] y"), "#{n} chars"
+      end
+    end
+
+    it "caps one match at 255 chars, so a run just over it keeps the excess" do
+      expect(DataRedactor.redact("x #{'Q' * 265} y")).to eq("x [REDACTED]#{'Q' * 10} y")
+      expect(DataRedactor.redact("x #{'Q' * 295} y")).to eq("x [REDACTED][REDACTED] y")
+    end
+
+    it "leaves a bare 39-char value alone" do
+      input = "x #{'Q' * 39} y"
+      expect(DataRedactor.redact(input)).to eq(input)
+    end
+
+    it "leaves a value under 40 chars alone when the key is unrecognised" do
+      input = "sessionid=#{'0123456789abcdef' * 2}"
+      expect(DataRedactor.redact(input)).to eq(input)
+    end
+  end
+
   describe "boundary-wrapped tokens sharing a one-byte separator" do
     it "redacts both IDs in a comma-separated list" do
       expect(DataRedactor.redact("ids: 123456789,987654321")).to eq("ids: [REDACTED],[REDACTED]")
