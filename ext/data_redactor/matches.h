@@ -24,12 +24,14 @@ int match_list_append(match_list_t *list, const mm_match_t *ev, size_t n);
  * enabled in bits[0..NUM_PATTERNS). */
 int find_builtin_matches(const char *input, size_t len, const int *bits, match_list_t *list);
 
-/* A custom pattern to look for. `boundary` says `re` was compiled through
- * wrap_boundary. Its matches carry `id` as their pattern_id. */
+/* A custom pattern to look for. Its matches carry `id` as their pattern_id. */
 typedef struct {
-    const regex_t *re;
-    int            boundary;
-    int            id;
+    const regex_t       *re;
+    int                  boundary;     /* `re` was compiled through wrap_boundary */
+    const regex_t       *core;         /* see dup_core; NULL if it has none */
+    const unsigned char *bytes;        /* see classify_bytes */
+    int                  id;
+    int                  found_core;   /* set by find_custom_matches */
 } custom_query_t;
 
 /*
@@ -37,11 +39,12 @@ typedef struct {
  * of find_builtin_matches. text[len] must be a NUL; the text is written to during
  * the call but restored.
  *
- * Custom patterns are matched on the original text, not on text the built-ins
- * already rewrote: a built-in match taking part of a custom token would leave the
- * rest of it unmatched, and visible.
+ * A custom pattern is matched on the original text, so a built-in match taking
+ * part of a custom token can't leave the rest of it visible. It is also matched
+ * on what the matches before it leave over, so it still finds every token it
+ * would find if those were already redacted.
  */
-int find_custom_matches(char *text, size_t len, const custom_query_t *customs, int n_customs,
+int find_custom_matches(char *text, size_t len, custom_query_t *customs, int n_customs,
                         match_list_t *list);
 
 #endif

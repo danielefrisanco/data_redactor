@@ -33,10 +33,11 @@ typedef struct {
 /*
  * Find and resolve every match of the patterns enabled in `rb_enable_bits`.
  * With `may_release_gvl`, the built-in scan of a large input runs without the
- * GVL. Raises NoMemoryError; otherwise the caller must free_match_set.
+ * GVL. Raises NoMemoryError; otherwise the caller must free_match_set, through
+ * rb_ensure if it makes Ruby calls first.
  */
 match_set_t find_matches(VALUE rb_text, VALUE rb_enable_bits, int may_release_gvl);
-void free_match_set(match_set_t *set);
+VALUE free_match_set(VALUE set_p);   /* a match_set_t *; always returns nil */
 
 int         match_tag(const match_set_t *set, const mm_match_t *span);
 const char *match_name(const match_set_t *set, const mm_match_t *span);
@@ -45,9 +46,9 @@ const char *match_name(const match_set_t *set, const mm_match_t *span);
  * Build the redacted copy of `rb_text`, replacing only the spans that start
  * before byte `limit`. The result stops at the commit point: `limit`, or the end
  * of the last replaced span if that is further on. Writes the input bytes it
- * covers to *used_p. Raises NoMemoryError after freeing `set`.
+ * covers to *used_p. Raises NoMemoryError.
  */
-VALUE build_redacted(VALUE rb_text, match_set_t *set, size_t limit,
+VALUE build_redacted(VALUE rb_text, const match_set_t *set, size_t limit,
                      int ph_mode, const char *ph_str, size_t *used_p);
 
 /*

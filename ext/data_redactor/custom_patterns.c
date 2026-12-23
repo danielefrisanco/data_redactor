@@ -1,4 +1,5 @@
 #include "custom_patterns.h"
+#include "pattern_source.h"
 #include "redact.h" /* wrap_boundary */
 #include <string.h>
 #include <stdlib.h>
@@ -39,6 +40,7 @@ static void free_custom_at(int idx) {
     free(custom_patterns[idx].name);
     free(custom_patterns[idx].source);
     regfree(&custom_patterns[idx].compiled);
+    if (custom_patterns[idx].has_core) regfree(&custom_patterns[idx].core);
 }
 
 VALUE rb_add_pattern(VALUE self, VALUE rb_name, VALUE rb_source,
@@ -61,7 +63,7 @@ VALUE rb_add_pattern(VALUE self, VALUE rb_name, VALUE rb_source,
         pat_to_compile = (char *)source;
     }
 
-    regex_t compiled;
+    regex_t compiled, core;
     int ret = regcomp(&compiled, pat_to_compile, REG_EXTENDED);
     free(wrapped);
 
@@ -74,13 +76,19 @@ VALUE rb_add_pattern(VALUE self, VALUE rb_name, VALUE rb_source,
         rb_raise(eClass, "%s", errbuf);
     }
 
+    char *core_source = dup_core(source, boundary);
+    int has_core = core_source && regcomp(&core, core_source, REG_EXTENDED) == 0;
+    free(core_source);
+    unsigned char bytes[256];
+    classify_bytes(source, boundary, bytes);
+
     /* regcomp succeeded above (no array access yet); now mutate the shared array
      * under the lock. Keep the critical section rb_raise-free: on failure, record
      * it, unlock, then raise outside the lock so the mutex can't leak via longjmp. */
     custom_patterns_lock();
 
     const char *err = NULL;
-    int stored = 0; /* 1 once `compiled` is owned by a slot (don't regfree it) */
+    int stored = 0; /* 1 once the regexes are owned by a slot (don't regfree them) */
     int idx = find_custom_by_name(name);
     if (idx >= 0) {
         free_custom_at(idx);
@@ -104,6 +112,9 @@ VALUE rb_add_pattern(VALUE self, VALUE rb_name, VALUE rb_source,
     custom_patterns[idx].compiled = compiled;
     custom_patterns[idx].tag      = tag_bit;
     custom_patterns[idx].boundary = boundary;
+    custom_patterns[idx].has_core = has_core;
+    if (has_core) custom_patterns[idx].core = core;
+    memcpy(custom_patterns[idx].bytes, bytes, sizeof(bytes));
     stored = 1;
 
     if (!custom_patterns[idx].name || !custom_patterns[idx].source) {
@@ -113,7 +124,10 @@ VALUE rb_add_pattern(VALUE self, VALUE rb_name, VALUE rb_source,
 unlock:
     custom_patterns_unlock();
     if (err) {
-        if (!stored) regfree(&compiled);
+        if (!stored) {
+            regfree(&compiled);
+            if (has_core) regfree(&core);
+        }
         rb_raise(rb_eNoMemError, "%s", err);
     }
 

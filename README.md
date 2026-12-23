@@ -579,6 +579,7 @@ redactor/
 │       ├── placeholder.{c,h}     # write_placeholder, djb2 hash, tag_name_for_bit
 │       ├── matcher.{c,h}         # v19 engine for the built-ins + mm_resolve
 │       ├── matches.{c,h}         # Finds built-in and custom matches in one input
+│       ├── pattern_source.{c,h}  # Reads a custom pattern's source to search it faster
 │       ├── redact.{c,h}          # _redact + the match set and rewrite shared with _scan
 │       ├── scan.{c,h}            # _scan: match hashes with byte offsets
 │       ├── custom_patterns.{c,h} # Dynamic registry: add/remove/clear/list

@@ -183,27 +183,44 @@ serve both neighbours" below).
   which mapped offsets back through the built-in rewrite only and so was wrong
   after an earlier custom match.
 
-  Matching on the original text alone would have lost something. The placeholder
-  used to act as a word boundary, so in `AKIAIOSFODNN7EXAMPLEemp1234` a
-  `boundary: true` pattern found `emp1234` only after the key was replaced. So
-  when some match ends inside a word, what is left next to the matches is searched
-  again on its own, pattern by pattern in registration order, as before. That step
-  is skipped for normal text.
+  Matching on the original text alone loses tokens the old order found, in two
+  ways. A match reaching out of a built-in one can use up the start of the next:
+  `[0-9]+ [0-9]{4}` on `10.0.0.1 4111 2222` takes `1 4111` and leaves `2222`. And a
+  pattern that checks what is next to it is put off by a character that is about
+  to be redacted: `emp1234` in `AKIAIOSFODNN7EXAMPLEemp1234` with
+  `boundary: true`, or `#1234` in `a@b.co#1234`. So where either can happen, what is
+  left between the matches is searched again with brackets next to it, as a
+  placeholder would put there, pattern by pattern in registration order. A first
+  version did this only next to a match ending inside a word; the review found
+  the other cases.
+
+  Which stretches need it is decided from the matches and from the pattern's
+  source (`pattern_source.c`): which neighbours can block it, and which characters
+  it can match at all. Looking for a pattern's core before the full
+  boundary-checking pattern keeps the second search cheap, as glibc can't skip
+  ahead with `(^|[^...])` in front. Patterns with their own `^` or `$` don't get
+  that shortcut: inside such a wrapper, glibc's `^` also matches after a newline.
 
   Naming: the user chose the built-ins' rule (longest match at the start, ties to
   the lower id, so to the built-in). It needs every single match, not merged
   spans, which is why the events are resolved once at the end.
 
   Runs of 1 to 300 characters before a custom token: 0 partly visible, for every
-  joiner. On 120,000 random joins of tokens and separators with 7 custom patterns
-  registered, 18,516 hide more than before and none shows anything that was hidden.
-  An old heap overflow went away with the code it was in: a pattern that can match
-  nothing (`x*`) wrote past the output buffer.
+  joiner. Compared byte by byte with the previous version on 600,000 random joins of
+  tokens and separators, 400,000 of them with random patterns: nothing it hid is
+  visible now, except in inputs where a custom pattern had matched the letters of
+  a placeholder itself (52 of the 200,000 with ordinary patterns, about 1% with
+  random ones). A smaller version of that comparison is in the specs. An old heap
+  overflow went away with the code it was in: a pattern that can match nothing
+  (`x*`) wrote past the output buffer.
 
   Cost in instructions per call on 60 KB of log lines, before → after: no custom
-  patterns, unchanged; one, `redact` +3.5% and `scan` -4%; ten, `redact` +12.5%
-  and `scan` -24%. The `redact` cost is glibc reading the original text, 25%
-  longer here than the redacted one.
+  patterns, unchanged; a plain one, `redact` +4.5% and `scan` -3%; a `name_pattern`,
+  +18% and -4%; a `boundary: true` one that occurs on every line, +5% and -14%; one
+  with a hand-written boundary that doesn't occur, -13% and -21%. The `redact` cost
+  is glibc reading the original text, 25% longer here than the redacted one. A
+  `name_pattern` gains little from the shortcut, since initials alone ("m R" in
+  "from Rome") often match its core.
 - **Ship hygiene.** 256-example rspec suite green against the new engine;
   `extconf.rb` builds with no new dependency on glibc + musl/Alpine; end-to-end
   bench: 1 MB log **0.87 → 7.27 i/s** (~8.4× throughput; from 4× slower than pure

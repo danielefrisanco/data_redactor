@@ -99,7 +99,9 @@ static VALUE find_customs_locked(VALUE p) {
         int n = 0;
         for (int i = 0; i < custom_count && NUM_PATTERNS + i < a->n_bits; i++) {
             if (!a->bits[NUM_PATTERNS + i]) continue;
-            custom_query_t q = { &custom_patterns[i].compiled, custom_patterns[i].boundary, NUM_PATTERNS + i };
+            const custom_pattern_t *c = &custom_patterns[i];
+            custom_query_t q = { &c->compiled, c->boundary, c->has_core ? &c->core : NULL,
+                                 c->bytes, NUM_PATTERNS + i, 0 };
             queries[n++] = q;
         }
         a->ok = find_custom_matches(text, a->in_len, queries, n, &set->spans) &&
@@ -142,16 +144,18 @@ match_set_t find_matches(VALUE rb_text, VALUE rb_enable_bits, int may_release_gv
     }
     ALLOCV_END(bits_store);
     if (!ok) {
-        free_match_set(&set);
+        free_match_set((VALUE)&set);
         rb_raise(rb_eNoMemError, "match list allocation failed");
     }
     return set;
 }
 
-void free_match_set(match_set_t *set) {
+VALUE free_match_set(VALUE set_p) {
+    match_set_t *set = (match_set_t *)set_p;
     for (int i = 0; i < set->n_customs; i++) free(set->customs[i].name);
     free(set->customs);
     free(set->spans.ev);
+    return Qnil;
 }
 
 int match_tag(const match_set_t *set, const mm_match_t *span) {
@@ -164,7 +168,7 @@ const char *match_name(const match_set_t *set, const mm_match_t *span) {
     return id < NUM_PATTERNS ? pattern_names[id] : set->customs[id - NUM_PATTERNS].name;
 }
 
-VALUE build_redacted(VALUE rb_text, match_set_t *set, size_t limit,
+VALUE build_redacted(VALUE rb_text, const match_set_t *set, size_t limit,
                      int ph_mode, const char *ph_str, size_t *used_p) {
     const char *input = RSTRING_PTR(rb_text);
     size_t in_len = (size_t)RSTRING_LEN(rb_text);
@@ -178,10 +182,7 @@ VALUE build_redacted(VALUE rb_text, match_set_t *set, size_t limit,
     size_t ph_max = max_placeholder_len(&ph);
 
     char *output = (char *)malloc(in_len + set->spans.n * ph_max + 1);
-    if (!output) {
-        free_match_set(set);
-        rb_raise(rb_eNoMemError, "redacted text allocation failed");
-    }
+    if (!output) rb_raise(rb_eNoMemError, "redacted text allocation failed");
 
     size_t out_len = 0, cur = 0;
     for (size_t i = 0; i < set->spans.n && set->spans.ev[i].start < limit; i++) {
@@ -211,16 +212,29 @@ VALUE build_redacted(VALUE rb_text, match_set_t *set, size_t limit,
     return rb_result;
 }
 
+typedef struct {
+    match_set_t set;
+    VALUE       rb_text;
+    size_t      limit;
+    int         ph_mode;
+    const char *ph_str;
+    size_t     *used_p;
+} redact_call_t;
+
+static VALUE redact_matches(VALUE p) {
+    redact_call_t *c = (redact_call_t *)p;
+    return build_redacted(c->rb_text, &c->set, c->limit, c->ph_mode, c->ph_str, c->used_p);
+}
+
 static VALUE redact_up_to(VALUE rb_text, VALUE rb_ph_mode, VALUE rb_ph_str,
                           VALUE rb_enable_bits, size_t limit, size_t *used_p) {
     Check_Type(rb_ph_str, T_STRING);
     int ph_mode = NUM2INT(rb_ph_mode);
     const char *ph_str = StringValueCStr(rb_ph_str);
 
-    match_set_t set = find_matches(rb_text, rb_enable_bits, 1);
-    VALUE redacted = build_redacted(rb_text, &set, limit, ph_mode, ph_str, used_p);
-    free_match_set(&set);
-    return redacted;
+    redact_call_t call = { find_matches(rb_text, rb_enable_bits, 1),
+                           rb_text, limit, ph_mode, ph_str, used_p };
+    return rb_ensure(redact_matches, (VALUE)&call, free_match_set, (VALUE)&call.set);
 }
 
 VALUE rb_data_redactor_redact(VALUE self, VALUE rb_text,

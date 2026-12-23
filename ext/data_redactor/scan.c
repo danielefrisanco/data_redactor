@@ -27,27 +27,38 @@ static VALUE match_hash(const match_set_t *set, const mm_match_t *span, const ch
     return h;
 }
 
-/* Scan `rb_text`, reporting and applying only matches that start before
- * `limit` (in_len for the whole text). Writes the input bytes the result covers
- * to *used_p. */
-static VALUE scan_up_to(VALUE rb_text, VALUE rb_enable_bits, size_t limit, size_t *used_p) {
-    match_set_t set = find_matches(rb_text, rb_enable_bits, 0);
-    VALUE rb_redacted = build_redacted(rb_text, &set, limit, PLACEHOLDER_MODE_PLAIN,
-                                       "[REDACTED]", used_p);
+typedef struct {
+    match_set_t set;
+    VALUE       rb_text;
+    size_t      limit;
+    size_t     *used_p;
+} scan_call_t;
 
-    match_list_t *spans = &set.spans;
-    while (spans->n > 0 && spans->ev[spans->n - 1].start >= limit) spans->n--;
-    if (set.n_customs > 0) qsort(spans->ev, spans->n, sizeof(mm_match_t), by_report_order);
+static VALUE report_matches(VALUE p) {
+    scan_call_t *c = (scan_call_t *)p;
+    VALUE rb_redacted = build_redacted(c->rb_text, &c->set, c->limit, PLACEHOLDER_MODE_PLAIN,
+                                       "[REDACTED]", c->used_p);
+
+    match_list_t *spans = &c->set.spans;
+    while (spans->n > 0 && spans->ev[spans->n - 1].start >= c->limit) spans->n--;
+    if (c->set.n_customs > 0) qsort(spans->ev, spans->n, sizeof(mm_match_t), by_report_order);
 
     VALUE matches = rb_ary_new_capa((long)spans->n);
     for (size_t i = 0; i < spans->n; i++)
-        rb_ary_push(matches, match_hash(&set, &spans->ev[i], RSTRING_PTR(rb_text)));
-    free_match_set(&set);
+        rb_ary_push(matches, match_hash(&c->set, &spans->ev[i], RSTRING_PTR(c->rb_text)));
 
     VALUE result = rb_hash_new();
     rb_hash_aset(result, ID2SYM(rb_intern("redacted")), rb_redacted);
     rb_hash_aset(result, ID2SYM(rb_intern("matches")),  matches);
     return result;
+}
+
+/* Scan `rb_text`, reporting and applying only matches that start before
+ * `limit` (in_len for the whole text). Writes the input bytes the result covers
+ * to *used_p. */
+static VALUE scan_up_to(VALUE rb_text, VALUE rb_enable_bits, size_t limit, size_t *used_p) {
+    scan_call_t call = { find_matches(rb_text, rb_enable_bits, 0), rb_text, limit, used_p };
+    return rb_ensure(report_matches, (VALUE)&call, free_match_set, (VALUE)&call.set);
 }
 
 VALUE rb_data_redactor_scan(VALUE self, VALUE rb_text, VALUE rb_enable_bits) {

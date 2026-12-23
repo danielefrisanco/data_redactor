@@ -17,13 +17,15 @@
  *      -D_GNU_SOURCE -Iext/data_redactor \
  *      -DMATCHER_SRC='"ext/data_redactor/matcher.c"' \
  *      benchmark/ci_asan_fuzz.c ext/data_redactor/patterns.c \
- *      ext/data_redactor/matches.c -o /tmp/ci_asan_fuzz
+ *      ext/data_redactor/matches.c ext/data_redactor/pattern_source.c \
+ *      -o /tmp/ci_asan_fuzz
  *   /tmp/ci_asan_fuzz
  *
  * Includes matcher.c directly (same as ci_alloc_gate.c) so the static engine
  * state and per-thread DFA cache are reachable; patterns.c is linked for the
  * built-in pattern arrays, and matches.c for the custom-pattern pass, which
- * writes to its text buffer and searches the stretches between matches.
+ * writes to its text buffer and searches the stretches between matches, with
+ * pattern_source.c, which reads the custom patterns' sources for it.
  */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
@@ -35,6 +37,7 @@
 
 #include MATCHER_SRC
 #include "matches.h"
+#include "pattern_source.h"
 
 #define MAX_EVENTS 4096
 
@@ -137,7 +140,7 @@ static void fail_custom(const char *what) {
     abort();
 }
 
-static void drive_customs(const custom_query_t *customs, int n_customs,
+static void drive_customs(custom_query_t *customs, int n_customs,
                           const int *bits, const char *src, size_t len) {
     char *text = (char *)malloc(len + 1);
     memcpy(text, src, len);
@@ -159,16 +162,24 @@ static void drive_customs(const custom_query_t *customs, int n_customs,
     free(text);
 }
 
+typedef struct {
+    regex_t       re, core;
+    unsigned char bytes[256];
+} compiled_t;
+
 static void run_custom_fuzz(const int *bits, long iters) {
-    static const char *sources[] = {
-        "(^|[^0-9A-Za-z])(emp[0-9]{4})([^0-9A-Za-z]|$)",
-        "EXAMPLE[a-z0-9/-]+",
-        "[0-9]{8}",
-        "x*",
-        "^q|q$",
+    /* `boundary_source` is what a boundary: true pattern was registered with. */
+    static const struct { const char *source, *boundary_source; } patterns[] = {
+        { "(^|[^0-9A-Za-z])(emp[0-9]{4})([^0-9A-Za-z]|$)", "emp[0-9]{4}" },
+        { "(^|[^0-9A-Za-z])([^a-z]{1,3})([^0-9A-Za-z]|$)", "[^a-z]{1,3}" },
+        { "(^|[^a-z])[0-9]{4}([^a-z]|$)", NULL },
+        { "[0-9]+ [0-9]{4}", NULL },
+        { "EXAMPLE[a-z0-9/-]+", NULL },
+        { "[0-9]{8}", NULL },
+        { "x*", NULL },
+        { "^q|q$", NULL },
     };
-    static const int boundary[] = { 1, 0, 0, 0, 0 };
-    enum { N_RES = sizeof(sources) / sizeof(sources[0]) };
+    enum { N_RES = sizeof(patterns) / sizeof(patterns[0]) };
     static const struct { const char *s; size_t len; } parts[] = {
 #define PART(lit) { lit, sizeof(lit) - 1 }
         PART("AKIAIOSFODNN7EXAMPLE"), PART("AKIA1234567890123456"), PART("a@b.co"),
@@ -177,12 +188,19 @@ static void run_custom_fuzz(const int *bits, long iters) {
         PART("\0"), PART("\xc3\xa0"), PART("\xc3"),
 #undef PART
     };
-    regex_t res[N_RES];
+    compiled_t compiled[N_RES];
     custom_query_t customs[N_RES];
     for (int i = 0; i < N_RES; i++) {
-        if (regcomp(&res[i], sources[i], REG_EXTENDED) != 0) fail_custom("regcomp failed");
-        custom_query_t q = { &res[i], boundary[i], NUM_PATTERNS + i };
+        compiled_t *c = &compiled[i];
+        int boundary = patterns[i].boundary_source != NULL;
+        const char *source = boundary ? patterns[i].boundary_source : patterns[i].source;
+        char *core = dup_core(source, boundary);
+        if (regcomp(&c->re, patterns[i].source, REG_EXTENDED) != 0 ||
+            (core && regcomp(&c->core, core, REG_EXTENDED) != 0)) fail_custom("regcomp failed");
+        classify_bytes(source, boundary, c->bytes);
+        custom_query_t q = { &c->re, boundary, core ? &c->core : NULL, c->bytes, NUM_PATTERNS + i, 0 };
         customs[i] = q;
+        free(core);
     }
 
     char buf[256];
@@ -195,7 +213,30 @@ static void run_custom_fuzz(const int *bits, long iters) {
         }
         drive_customs(customs, N_RES, bits, buf, len);
     }
-    for (int i = 0; i < N_RES; i++) regfree(&res[i]);
+    for (int i = 0; i < N_RES; i++) {
+        regfree(&compiled[i].re);
+        if (customs[i].core) regfree(&compiled[i].core);
+    }
+}
+
+/* Read random pattern sources, most of them malformed: heap-copied to their exact
+ * length, so reading past the end of an unclosed bracket or escape is caught. */
+static void run_source_fuzz(long iters) {
+    static const char *parts[] = { "(^|[^", "0-9", "])(", "([^", "]|$)", "[", "]", "[:", ":]", "[^]", "\\",
+                                   "(", ")", "^", "$", "|", "a", "é", ".", "*", "{2,", "}", "alpha" };
+    unsigned char bytes[256];
+    char buf[128];
+    for (long it = 0; it < iters; it++) {
+        buf[0] = '\0';
+        for (size_t n = sm_next() % 12; n > 0; n--)
+            strcat(buf, parts[sm_next() % (sizeof(parts) / sizeof(parts[0]))]);
+        char *source = strdup(buf);
+        for (int boundary = 0; boundary < 2; boundary++) {
+            free(dup_core(source, boundary));
+            classify_bytes(source, boundary, bytes);
+        }
+        free(source);
+    }
 }
 
 int main(void) {
@@ -211,6 +252,7 @@ int main(void) {
     run_fuzz(bits, (size_t)n, 200000);
     sm_state = 0x5EEDULL;
     run_custom_fuzz(bits, 50000);
+    run_source_fuzz(2000);
 
     /* Custom-pattern lifecycle: add appends engines at ids >= NUM_PATTERNS, so
      * the bits/count must grow with it. Exercises mm_add parse, scan over the

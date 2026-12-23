@@ -20,7 +20,8 @@ CC="${CC:-cc}"
 "$CC" -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
    -D_GNU_SOURCE -I"$EXT" \
    -DMATCHER_SRC="\"$EXT/matcher.c\"" \
-   "$ROOT/benchmark/ci_asan_fuzz.c" "$EXT/patterns.c" "$EXT/matches.c" -o "$BIN"
+   "$ROOT/benchmark/ci_asan_fuzz.c" "$EXT/patterns.c" "$EXT/matches.c" \
+   "$EXT/pattern_source.c" -o "$BIN"
 
 # halt_on_error=1: abort on the first ASan finding so the failing input is the
 # last thing the engine touched (bisectable). abort_on_error=1: non-zero exit.

@@ -57,6 +57,27 @@ RSpec.describe DataRedactor do
       end
     end
 
+    describe "tokens of one to three characters" do
+      aws = "AKIAIOSFODNN7EXAMPLE"
+      [
+        ["x", false, "axb", "a[REDACTED]b"],
+        ["x", false, "10.0.0.1x", "[REDACTED][REDACTED]"],
+        ["[0-9]", true, "7", "[REDACTED]"],
+        ["[0-9]", true, "a 7 b 8", "a [REDACTED] b [REDACTED]"],
+        ["[0-9]", true, "#{aws}7", "[REDACTED][REDACTED]"],
+        ["[0-9]", true, "a7 77 7b", "a7 77 7b"],
+        ["[0-9]{2}", true, "pin=42;", "pin=[REDACTED];"],
+        ["[A-Z][0-9]{2}", true, "A12#{aws}B34", "[REDACTED][REDACTED][REDACTED]"],
+        ["[A-Z][0-9]{2}", true, "A123 XA12", "A123 XA12"]
+      ].each do |regex, boundary, text, redacted|
+        it "redacts #{text.inspect} with #{regex}#{" and boundary: true" if boundary} to #{redacted.inspect}" do
+          DataRedactor.add_pattern(name: "short", regex: regex, boundary: boundary)
+          expect(DataRedactor.redact(text)).to eq(redacted)
+          expect(DataRedactor.scan(text)[:redacted]).to eq(redacted)
+        end
+      end
+    end
+
     # Custom matches are found on the original text and merged with the built-in
     # ones, so neither can leave the other's end in the clear.
     describe "overlap with built-in matches" do
@@ -191,6 +212,88 @@ RSpec.describe DataRedactor do
           expect(DataRedactor.redact("#{aws}emp12345 end")).to eq("[REDACTED]emp12345 end")
           expect(DataRedactor.redact("xemp1234 #{aws}")).to eq("xemp1234 [REDACTED]")
         end
+      end
+
+      # Found on the original text alone, one match can use up the start of the next,
+      # and a pattern can be put off by a character that is about to be redacted.
+      describe "a match only visible once its neighbour is redacted" do
+        aws = "AKIAIOSFODNN7EXAMPLE"
+        [
+          ["starts in what an overlapping match used up", "[0-9]+ [0-9]{4}", false, "host 10.0.0.1 4111 2222 end", "host [REDACTED] end"],
+          ["starts in what a match around a built-in one used up", "[a-z0-9]+ [0-9]{4}", false, "to a@b.co 1234 5678 end", "to [REDACTED] end"],
+          ["needs another alternative", "co [0-9]{2}[.]|[0-9]{2}[.][0-9]{2}[.]", false, "a@b.co 11.22.", "[REDACTED]"],
+          ["follows a match ending with the built-in one", ".[. ]+[0-9]*", false, "10.0.0.1 EM", "[REDACTED][REDACTED]EM"],
+          ["precedes a match starting with the built-in one", "[^a-z]", true, "[__#{aws}44a@b.co", "[REDACTED][REDACTED]"],
+          ["starts with punctuation", "#[0-9]{4}", true, "a@b.co#1234 end", "[REDACTED][REDACTED] end"],
+          ["ends with punctuation", "[0-9]{4};", true, "id 1234;#{aws}", "id [REDACTED][REDACTED]"],
+          ["checks the character before it", "[^0-9A-Za-z]emp[0-9]+", false, "#{aws}emp1234 end", "[REDACTED][REDACTED] end"],
+          ["checks the character after it", "[0-9]{4}[^0-9]", false, "emp1234#{aws}", "emp[REDACTED]"],
+          ["checks for a word edge", "\\<emp[0-9]+", false, "#{aws}emp1234 end", "[REDACTED][REDACTED] end"],
+          ["is a person's name", DataRedactor.name_pattern("Mario", "Rossi"), false, "#{aws}Mario Rossi, hi", "[REDACTED][REDACTED] hi"]
+        ].each do |label, regex, boundary, text, redacted|
+          it "is redacted when it #{label}" do
+            DataRedactor.add_pattern(name: "p", regex: regex, boundary: boundary)
+            expect(DataRedactor.redact(text)).to eq(redacted)
+            expect(DataRedactor.scan(text)[:redacted]).to eq(redacted)
+          end
+        end
+
+        it "is redacted next to a custom match that made a built-in one longer" do
+          DataRedactor.add_pattern(name: "pair", regex: "[0-9]+ [0-9]{4}")
+          DataRedactor.add_pattern(name: "emp", regex: "emp[0-9]{4}", boundary: true)
+          expect(DataRedactor.redact("ip 10.0.0.1 4111emp1234 end")).to eq("ip [REDACTED][REDACTED] end")
+        end
+
+        it "does not take a match for the start or end of the text" do
+          DataRedactor.add_pattern(name: "first", regex: "^[0-9]{4}")
+          DataRedactor.add_pattern(name: "last", regex: "[0-9]{4}$")
+          expect(DataRedactor.redact("1234 5678#{aws}5678 4321")).to eq("[REDACTED] 5678[REDACTED]5678 [REDACTED]")
+        end
+
+        it "does not take a match for the start or end of the text when the pattern checks its neighbour" do
+          github = "ghp_#{'aB3d' * 9}"
+          DataRedactor.add_pattern(name: "first", regex: "^[^a-z]?[0-9]{4}")
+          DataRedactor.add_pattern(name: "last", regex: "[0-9]{4}[^a-z]?$")
+          expect(DataRedactor.redact("a@b.co5678 x")).to eq("[REDACTED]5678 x")
+          expect(DataRedactor.redact("x 5678#{github}")).to eq("x 5678[REDACTED]")
+        end
+      end
+
+      it "hides everything that redacting with one pattern after the other hides" do
+        random = Random.new(9)
+        patterns = [
+          ["emp[0-9]{4}", true], ["#[0-9]{4}", true], ["[0-9]{4};", true], ["1 [0-9]{2}", true],
+          ["[0-9]{4}|[.]1 [0-9]{4}", true], ["[0-9]+ [0-9]{4}", false], ["[0-9]{4}[^0-9]", false],
+          ["[^0-9A-Za-z]emp[0-9]+", false], ["(^|[^a-z])[0-9]{4}", false], ["[[:punct:]][0-9]{4}", false],
+          ["(^|[^0-9])[0-9]{2}([^0-9]|$)", false], ["[#;]?[0-9]{2}[.;]", false]
+        ]
+        pieces = [aws, "10.0.0.1", "a@b.co", "emp1234", "emp5", "1234", "4111", "11.22.", "11", "#1234", "x", "é"]
+        joiners = ["", "", " ", " ", ".", ";", "#", "\0"]
+
+        2_000.times do
+          DataRedactor.clear_custom_patterns!
+          chosen = patterns.sample(1 + random.rand(3), random: random)
+          chosen.each_with_index { |(regex, boundary), i| DataRedactor.add_pattern(name: "p#{i}", regex: regex, boundary: boundary) }
+          text = Array.new(2 + random.rand(6)) { pieces.sample(random: random) + joiners.sample(random: random) }.join
+
+          names = chosen.each_index.map { |i| "p#{i}" }
+          expected = bytes_hidden_in_steps(text, [{ except: names }, *names.map { |name| { only: [name] } }])
+          hidden = DataRedactor.scan(text)[:matches].flat_map { |m| [*m[:start]...m[:start] + m[:length]] }
+          expect(expected - hidden).to be_empty, "#{chosen} on #{text.inspect} gives #{DataRedactor.redact(text).inspect}"
+        end
+      end
+
+      # Offsets in `text` that end up hidden when each step redacts the previous one's output.
+      def bytes_hidden_in_steps(text, steps)
+        offsets = [*0...text.bytesize]
+        steps.each do |filter|
+          result = DataRedactor.scan(text, **filter)
+          result[:matches].sort_by { |m| -m[:start] }.each do |m|
+            offsets[m[:start], m[:length]] = [nil] * "[REDACTED]".bytesize
+          end
+          text = result[:redacted]
+        end
+        [*0...offsets.compact.max.to_i.succ] - offsets
       end
 
       it "leaves the input string unchanged" do

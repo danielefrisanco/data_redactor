@@ -40,15 +40,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the built-ins had already redacted, so when a built-in match took part of a
   custom token, the rest of the token stayed visible: with `EXAMPLE-suffix-[0-9]+`
   registered, `AKIAIOSFODNN7EXAMPLE-suffix-12345` gave `[REDACTED]-suffix-12345`.
-  They are now matched on the original text. This also changes `scan`: a built-in
+  They are now matched on the original text, and again on what other matches leave
+  over, so a token hidden before is still hidden. This also changes `scan`: a built-in
   match inside a custom one is no longer listed separately, `:value` is always the
   original text (it could contain `[REDACTED]`), and `:start` is right after an
   earlier custom match too. When both match exactly the same text, the built-in
   still names it. A custom pattern no longer matches inside a placeholder.
-  `redact` is slower with custom patterns registered, because they now read the
-  original text and not the shorter redacted one: up to 3% with one pattern and
-  12% with ten on log lines. `scan` is about 4% and 24% faster. Nothing changes
-  without custom patterns.
+  Speed on log lines: with one custom pattern, `redact` is 2% to 5% slower, or 18%
+  with a `name_pattern`, because it now reads the original text and not the
+  shorter redacted one; `scan` is slightly faster. `boundary: true` patterns that
+  don't occur in the text cost far less than before: with ten patterns, five of
+  them like that, `redact` takes about 30% less time and `scan` 50% less on a
+  256 KB log. Nothing changes without custom patterns.
 - **A custom pattern that can match nothing (`x*`) no longer corrupts memory.** It
   inserted a placeholder at every position and wrote past the end of the output
   buffer, which could crash the process. Empty matches are now ignored.
