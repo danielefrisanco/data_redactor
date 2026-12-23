@@ -45,3 +45,19 @@ plan: []
 notes:
 - at: 2026-12-23 18:50
   text: started on fix/009-merge-custom-pattern-matches-with-built
+- at: 2026-12-23 19:06
+  text: 'Decisions (user, 2026-12-23): a merged span is named by the built-ins'' rule (longest match at
+    its start, ties to the built-in); .rspec_status untracked on this branch in its own commit.'
+- at: 2026-12-23 19:06
+  text: 'Custom patterns are matched on the original text (matches.c) and resolved with the built-ins
+    by mm_resolve; what is left beside a match that ends inside a word is searched again, so boundary:
+    true tokens joined to a match stay covered. Commits: benchmark script, then the fix with specs and
+    docs.'
+- at: 2026-12-23 19:06
+  text: 'Speed against main, instructions per call on 60 KB of log lines: 0 custom patterns unchanged
+    (within 0.05%); 1: redact +3.5%, scan -4%; 10: redact +12.5%, scan -24%. CPU time on 256 KB of log
+    lines: 0: redact -4%, scan -2% (noise); 1: +1%, -6%; 10: +9%, -24%.'
+- at: 2026-12-23 19:06
+  text: 'Verified: 499 specs green (28 new; 16 of them fail on main); resolver check, allocation gate
+    and ASan fuzz (now covers the custom pass) pass; valgrind 0 errors; 120,000 random inputs with 7 custom
+    patterns: 18,516 hide more than main, none shows anything main hid.'
