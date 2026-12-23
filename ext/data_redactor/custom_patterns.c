@@ -5,7 +5,7 @@
 #include <pthread.h>
 
 /* Custom patterns deliberately do NOT use the v19 engine: they keep the glibc
- * regexec path (replace_all_matches), because user regex can contain multibyte
+ * regexec path (find_custom_matches), because user regex can contain multibyte
  * UTF-8 inside character classes (e.g. name_pattern's [oOòóô…]) that the
  * byte-level v19 engine cannot match the way glibc's locale-aware matcher does.
  * See TODO.md §1d Gap 2 for the hybrid-split rationale. */

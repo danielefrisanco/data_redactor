@@ -8,7 +8,7 @@ regex_t compiled_patterns[NUM_PATTERNS];
  * Patterns that consist of generic digit/alphanum sequences with no distinctive
  * prefix are wrapped with word-boundary groups:
  *   (^|[^0-9A-Za-z])(PATTERN)([^0-9A-Za-z]|$)
- * The boundary_wrapped flag tells replace_all_matches to use sub-match [2]
+ * The boundary_wrapped flag tells the matcher to report only group [2]
  * (the actual sensitive token) rather than the full match, so the surrounding
  * non-word characters are preserved and not replaced.
  */

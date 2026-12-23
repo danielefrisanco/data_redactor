@@ -16,12 +16,14 @@
  *   cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
  *      -D_GNU_SOURCE -Iext/data_redactor \
  *      -DMATCHER_SRC='"ext/data_redactor/matcher.c"' \
- *      benchmark/ci_asan_fuzz.c ext/data_redactor/patterns.c -o /tmp/ci_asan_fuzz
+ *      benchmark/ci_asan_fuzz.c ext/data_redactor/patterns.c \
+ *      ext/data_redactor/matches.c -o /tmp/ci_asan_fuzz
  *   /tmp/ci_asan_fuzz
  *
  * Includes matcher.c directly (same as ci_alloc_gate.c) so the static engine
  * state and per-thread DFA cache are reachable; patterns.c is linked for the
- * built-in pattern arrays.
+ * built-in pattern arrays, and matches.c for the custom-pattern pass, which
+ * writes to its text buffer and searches the stretches between matches.
  */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
@@ -32,6 +34,7 @@
 #include <stdint.h>
 
 #include MATCHER_SRC
+#include "matches.h"
 
 #define MAX_EVENTS 4096
 
@@ -124,6 +127,77 @@ static void run_fuzz(const int *bits, size_t n, long iters) {
     }
 }
 
+/* ---- custom-pattern pass --------------------------------------------- *
+ * Inputs are random joins of whole tokens and separators, so built-in and custom
+ * matches overlap, touch and abut far more often than random bytes would make
+ * them. Besides memory safety this checks what the callers rely on: events in
+ * bounds and never empty, resolved spans ascending and disjoint, text restored. */
+static void fail_custom(const char *what) {
+    fprintf(stderr, "FAIL: custom-pattern pass: %s\n", what);
+    abort();
+}
+
+static void drive_customs(const custom_query_t *customs, int n_customs,
+                          const int *bits, const char *src, size_t len) {
+    char *text = (char *)malloc(len + 1);
+    memcpy(text, src, len);
+    text[len] = '\0';
+
+    match_list_t list = { NULL, 0, 0 };
+    if (!find_builtin_matches(text, len, bits, &list) ||
+        !find_custom_matches(text, len, customs, n_customs, &list)) fail_custom("out of memory");
+    if (memcmp(text, src, len) != 0 || text[len] != '\0') fail_custom("text not restored");
+    for (size_t i = 0; i < list.n; i++)
+        if (list.ev[i].length == 0 || list.ev[i].start + list.ev[i].length > len)
+            fail_custom("event empty or out of bounds");
+
+    list.n = mm_resolve(list.ev, list.n);
+    for (size_t i = 1; i < list.n; i++)
+        if (list.ev[i].start < list.ev[i - 1].start + list.ev[i - 1].length)
+            fail_custom("resolved spans overlap");
+    free(list.ev);
+    free(text);
+}
+
+static void run_custom_fuzz(const int *bits, long iters) {
+    static const char *sources[] = {
+        "(^|[^0-9A-Za-z])(emp[0-9]{4})([^0-9A-Za-z]|$)",
+        "EXAMPLE[a-z0-9/-]+",
+        "[0-9]{8}",
+        "x*",
+        "^q|q$",
+    };
+    static const int boundary[] = { 1, 0, 0, 0, 0 };
+    enum { N_RES = sizeof(sources) / sizeof(sources[0]) };
+    static const struct { const char *s; size_t len; } parts[] = {
+#define PART(lit) { lit, sizeof(lit) - 1 }
+        PART("AKIAIOSFODNN7EXAMPLE"), PART("AKIA1234567890123456"), PART("a@b.co"),
+        PART("emp1234"), PART("emp5678"), PART("12345678"), PART("192.168.1.1"),
+        PART("xx"), PART("q"), PART("Zz9"), PART("/"), PART("-"), PART(" "), PART("="),
+        PART("\0"), PART("\xc3\xa0"), PART("\xc3"),
+#undef PART
+    };
+    regex_t res[N_RES];
+    custom_query_t customs[N_RES];
+    for (int i = 0; i < N_RES; i++) {
+        if (regcomp(&res[i], sources[i], REG_EXTENDED) != 0) fail_custom("regcomp failed");
+        custom_query_t q = { &res[i], boundary[i], NUM_PATTERNS + i };
+        customs[i] = q;
+    }
+
+    char buf[256];
+    for (long it = 0; it < iters; it++) {
+        size_t len = 0;
+        for (size_t n = sm_next() % 9; n > 0; n--) {
+            size_t p = sm_next() % (sizeof(parts) / sizeof(parts[0]));
+            memcpy(buf + len, parts[p].s, parts[p].len);
+            len += parts[p].len;
+        }
+        drive_customs(customs, N_RES, bits, buf, len);
+    }
+    for (int i = 0; i < N_RES; i++) regfree(&res[i]);
+}
+
 int main(void) {
     mm_init();
 
@@ -135,6 +209,8 @@ int main(void) {
     run_corpus(bits, (size_t)n);
     sm_state = 0xC0FFEEULL;            /* fixed seed: reproducible */
     run_fuzz(bits, (size_t)n, 200000);
+    sm_state = 0x5EEDULL;
+    run_custom_fuzz(bits, 50000);
 
     /* Custom-pattern lifecycle: add appends engines at ids >= NUM_PATTERNS, so
      * the bits/count must grow with it. Exercises mm_add parse, scan over the

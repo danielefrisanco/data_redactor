@@ -1,8 +1,9 @@
 #!/bin/sh
 # Build and run the ASan/UBSan memory-safety gate (benchmark/ci_asan_fuzz.c).
-# Drives the standalone matcher engine over an adversarial corpus + a seeded
-# fuzz loop under -fsanitize=address,undefined; exits non-zero on any OOB read,
-# use-after-free, or UB. Used by CI and runnable locally from the repo root:
+# Drives the standalone matcher engine and the custom-pattern pass over an
+# adversarial corpus + seeded fuzz loops under -fsanitize=address,undefined;
+# exits non-zero on any OOB read, use-after-free, or UB. Used by CI and runnable
+# locally from the repo root:
 # benchmark/run_asan_fuzz.sh
 #
 # POSIX sh (not bash): kept consistent with run_alloc_gate.sh.
@@ -19,7 +20,7 @@ CC="${CC:-cc}"
 "$CC" -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
    -D_GNU_SOURCE -I"$EXT" \
    -DMATCHER_SRC="\"$EXT/matcher.c\"" \
-   "$ROOT/benchmark/ci_asan_fuzz.c" "$EXT/patterns.c" -o "$BIN"
+   "$ROOT/benchmark/ci_asan_fuzz.c" "$EXT/patterns.c" "$EXT/matches.c" -o "$BIN"
 
 # halt_on_error=1: abort on the first ASan finding so the failing input is the
 # last thing the engine touched (bisectable). abort_on_error=1: non-zero exit.

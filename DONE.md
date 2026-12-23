@@ -165,15 +165,45 @@ serve both neighbours" below).
 
   Not covered: custom patterns, which run after the built-ins on the rewritten
   text and never reach `mm_resolve`. A custom token joined by `/` or `+` to a run
-  of 1 to 300 characters was partly visible at 49 of 300 lengths before and is at
-  237 now (joined directly: 49 and 236). TASK-009 has to fix this before 0.18.1
-  is released.
+  of 1 to 300 characters was partly visible at 49 of 300 lengths before and at 237
+  with this change (joined directly: 49 and 236). Fixed in the same release, next
+  entry.
 
   Speed, old and new builds alternated: no slowdown on 1 MB of log lines,
   dense emails, 9-digit IDs or one base64 run. Lines of nothing but
   `sessionid=<32 hex>` are 23% slower (119 → 146 ms/MB), because a failed run is
   retried from each byte (TASK-006); that is still cheaper than 39-char runs,
   whose cost didn't change.
+- **Custom matches merge with built-in ones (0.18.1, `fix/009-merge-custom-pattern-matches-with-built`; also C audit findings on the double `regexec` loop in `scan` and the output over-allocation).**
+  Custom patterns ran on the text the built-ins had already rewritten, so a
+  built-in match that took part of a custom token left the rest unmatched and
+  visible. They are now matched on the original text (`matches.c`) and their
+  events go through the same `mm_resolve`, with ids after the built-ins'. `redact`
+  and `scan` share one match set and one rewrite. This also corrected `scan`,
+  which mapped offsets back through the built-in rewrite only and so was wrong
+  after an earlier custom match.
+
+  Matching on the original text alone would have lost something. The placeholder
+  used to act as a word boundary, so in `AKIAIOSFODNN7EXAMPLEemp1234` a
+  `boundary: true` pattern found `emp1234` only after the key was replaced. So
+  when some match ends inside a word, what is left next to the matches is searched
+  again on its own, pattern by pattern in registration order, as before. That step
+  is skipped for normal text.
+
+  Naming: the user chose the built-ins' rule (longest match at the start, ties to
+  the lower id, so to the built-in). It needs every single match, not merged
+  spans, which is why the events are resolved once at the end.
+
+  Runs of 1 to 300 characters before a custom token: 0 partly visible, for every
+  joiner. On 120,000 random joins of tokens and separators with 7 custom patterns
+  registered, 18,516 hide more than before and none shows anything that was hidden.
+  An old heap overflow went away with the code it was in: a pattern that can match
+  nothing (`x*`) wrote past the output buffer.
+
+  Cost in instructions per call on 60 KB of log lines, before → after: no custom
+  patterns, unchanged; one, `redact` +3.5% and `scan` -4%; ten, `redact` +12.5%
+  and `scan` -24%. The `redact` cost is glibc reading the original text, 25%
+  longer here than the redacted one.
 - **Ship hygiene.** 256-example rspec suite green against the new engine;
   `extconf.rb` builds with no new dependency on glibc + musl/Alpine; end-to-end
   bench: 1 MB log **0.87 → 7.27 i/s** (~8.4× throughput; from 4× slower than pure
@@ -204,7 +234,7 @@ rewrite needed.
    boundary that a `[REDACTED]`-created boundary would have provided. ~2% of
    adjacency-heavy synthetic inputs; irrelevant in real text.
 3. **Custom patterns bypass the selective merges** — customs always go through glibc
-   `replace_all_matches`, even a pure-digit/IBAN-prefix regex.
+   `regexec` (`find_custom_matches`), even a pure-digit/IBAN-prefix regex.
 4. **Overlap policy is longest-match-wins** (0.15.0); since 0.18.1 partly
    overlapping matches merge instead of the later one being dropped.
 

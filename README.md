@@ -577,8 +577,10 @@ redactor/
 │       ├── data_redactor.c       # Entry point: Init_data_redactor only
 │       ├── patterns.{c,h}        # Built-in pattern table + compiled regex_t array
 │       ├── placeholder.{c,h}     # write_placeholder, djb2 hash, tag_name_for_bit
-│       ├── redact.{c,h}          # _redact + replace_all_matches + wrap_boundary
-│       ├── scan.{c,h}            # _scan + byte-offset replacement-log macros
+│       ├── matcher.{c,h}         # v19 engine for the built-ins + mm_resolve
+│       ├── matches.{c,h}         # Finds built-in and custom matches in one input
+│       ├── redact.{c,h}          # _redact + the match set and rewrite shared with _scan
+│       ├── scan.{c,h}            # _scan: match hashes with byte offsets
 │       ├── custom_patterns.{c,h} # Dynamic registry: add/remove/clear/list
 │       └── tags.h                # TAG_* bit constants
 ├── spec/
@@ -600,7 +602,8 @@ redactor/
 │   ├── throughput.rb             # MB/s on representative payloads
 │   ├── vs_pure_ruby.rb           # C extension vs pure-Ruby gsub (same patterns)
 │   ├── scaling.rb                # Runtime vs input size 1KB → 50MB
-│   └── per_pattern.rb            # Per-pattern scan cost
+│   ├── per_pattern.rb            # Per-pattern scan cost
+│   └── custom_patterns.rb        # Cost of 0, 1 and 10 custom patterns
 └── docs/                         # Design and execution docs for future work
     ├── standalone_matcher_design.md
     └── combined_matcher_plan.md
@@ -680,7 +683,7 @@ bundle exec rake
 
 ## Benchmarks
 
-The `benchmark/` directory holds four scripts that measure the C engine under
+The `benchmark/` directory holds five scripts that measure the C engine under
 different angles. They are **not** packaged with the gem.
 
 ```bash
@@ -690,6 +693,7 @@ bundle exec ruby benchmark/vs_pure_ruby.rb       # head-to-head vs pure-Ruby gsu
 bundle exec ruby benchmark/throughput.rb         # MB/s on a log line, JSON, 1MB and 10MB log files
 bundle exec ruby benchmark/scaling.rb            # runtime vs input size (1KB → 50MB), confirms linear scaling
 bundle exec ruby benchmark/per_pattern.rb        # per-pattern scan cost over a 1MB payload
+bundle exec ruby benchmark/custom_patterns.rb    # redact and scan with 0, 1 and 10 custom patterns
 ```
 
 See [`benchmark/README.md`](benchmark/README.md) for what each script measures
@@ -743,8 +747,8 @@ machine-dependent, but the flat curve is not.
 
 1. At load time, `mm_init()` compiles every built-in pattern from a Thompson NFA into bytecode, lazily building each pattern's DFA on first use (interned and cached). Boundary-wrapped patterns are expanded with the word-boundary group before compilation.
 2. `DataRedactor.redact(text)` / `scan(text)` hand the input to the v19 engine, which scans it **once** and emits `(pattern_id, start, length)` events for every enabled pattern. Two selective-merge passes (a pure-digit group and an IBAN union) collapse the most common pattern classes into shared scans. The single pass over the original buffer is what makes the engine O(N).
-3. The raw events are resolved by `mm_resolve`: **overlapping spans merge** into one span covering all of them, named after the longest match at its start, with the lower pattern index breaking equal-length ties. Events are sorted by position (longest first), so each one only needs checking against the last span kept: O(n log n) in the number of events.
-4. `redact` rewrites the surviving spans to placeholders in one buffer build (preserving the boundary characters of boundary-wrapped matches); `scan` returns the event list with byte offsets into the original string. Custom patterns (`add_pattern`) run on the glibc `regexec` path afterward — required for correct UTF-8 diacritic matching.
+3. Custom patterns (`add_pattern`) add their own events, matched on the same original text by glibc `regexec` — required for correct UTF-8 diacritic matching. All raw events are then resolved together by `mm_resolve`: **overlapping spans merge** into one span covering all of them, named after the longest match at its start, with the lower pattern index breaking equal-length ties. Events are sorted by position (longest first), so each one only needs checking against the last span kept: O(n log n) in the number of events.
+4. `redact` rewrites the surviving spans to placeholders in one buffer build (preserving the boundary characters of boundary-wrapped matches); `scan` returns the event list with byte offsets into the original string.
 
 ## Memory management
 
@@ -768,4 +772,4 @@ Released under the [MIT License](LICENSE).
 
 - **AWS Secret Key (pattern 1)** — 40 consecutive base64 characters is a broad match. It can produce false positives in base64-encoded content such as embedded images or binary blobs.
 - **Duplicate digit patterns** — several national ID formats share the same digit-length (11 digits: PESEL, Norwegian Fødselsnummer, Belgian National Number). They are kept as separate slots for clarity but the practical effect is that any 11-digit boundary-delimited number will be redacted.
-- **Overlapping matches merge** — when two built-in patterns match overlapping text, everything either one matched becomes one redaction, reported by `scan` under the name of the longest match at its start (equal lengths: the lower pattern index). Custom patterns are not part of this merge: they run afterwards, on the already redacted text, so a custom token partly taken by a built-in match keeps the rest visible. Merging favours redacting *more* when uncertain (a 40-char secret is redacted whole rather than leaking the bytes past a shorter prefix match). When two secrets abut with **no separator** between them, a boundary-wrapped pattern can fail to match because the original buffer has no word boundary where one token meets the next, leaving the abutting token unredacted. This is rare in real text (secrets are almost always separator-delimited).
+- **Overlapping matches merge** — when two patterns, built-in or custom, match overlapping text, everything either one matched becomes one redaction, reported by `scan` under the name of the longest match at its start (equal lengths: the lower pattern index, so a built-in before a custom one). Merging favours redacting *more* when uncertain (a 40-char secret is redacted whole rather than leaking the bytes past a shorter prefix match). When two secrets abut with **no separator** between them, a boundary-wrapped built-in pattern can fail to match because the original buffer has no word boundary where one token meets the next, leaving the abutting token unredacted. A custom `boundary: true` pattern does match next to a built-in match, or next to a custom pattern registered before it. This is rare in real text (secrets are almost always separator-delimited).

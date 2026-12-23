@@ -57,6 +57,178 @@ RSpec.describe DataRedactor do
       end
     end
 
+    # Custom matches are found on the original text and merged with the built-in
+    # ones, so neither can leave the other's end in the clear.
+    describe "overlap with built-in matches" do
+      let(:aws) { "AKIAIOSFODNN7EXAMPLE" }
+
+      def spans(text, **opts)
+        result = DataRedactor.scan(text, **opts)
+        result[:matches].each do |m|
+          expect(text.byteslice(m[:start], m[:length])).to eq(m[:value])
+        end
+        result[:matches].map { |m| [m[:name], m[:tag], m[:value]] }
+      end
+
+      { "/" => "/", "+" => "+", "nothing" => "", "=" => "=", "-" => "-", "a space" => " " }.each do |label, joiner|
+        it "leaves no part of a custom token joined to a run of 1 to 300 characters by #{label}" do
+          DataRedactor.add_pattern(name: "my_token", regex: "MYTOKEN-[g-z]{12}")
+          token = "MYTOKEN-ghijklmnopqr"
+          (1..300).each do |n|
+            text = "/#{'aB3' * 100}".byteslice(0, n + 1) + "#{joiner}#{token} end"
+            from = n + 1 + joiner.bytesize
+            result = DataRedactor.scan(text)
+            hidden = result[:matches].any? { |m| m[:start] <= from && m[:start] + m[:length] >= from + token.bytesize }
+            expect(hidden).to be(true), "#{n} chars: #{result[:redacted]}"
+            expect(DataRedactor.redact(text)).to eq(result[:redacted])
+            expect(result[:redacted]).to end_with("[REDACTED] end")
+          end
+        end
+      end
+
+      it "merges a custom match that starts inside a built-in one, named after the built-in" do
+        DataRedactor.add_pattern(name: "suffix", regex: "EXAMPLE-suffix-[0-9]+")
+        text = "key #{aws}-suffix-12345 end"
+        expect(DataRedactor.redact(text)).to eq("key [REDACTED] end")
+        expect(DataRedactor.redact(text, placeholder: :tagged)).to eq("key [REDACTED:CREDENTIALS] end")
+        expect(spans(text)).to eq([["aws_access_key_id", :credentials, "#{aws}-suffix-12345"]])
+      end
+
+      it "merges a built-in match that starts inside a custom one, named after the custom" do
+        DataRedactor.add_pattern(name: "ref", regex: "ref:AKIA[A-Z]{4}")
+        text = "x ref:#{aws} end"
+        expect(DataRedactor.redact(text)).to eq("x [REDACTED] end")
+        expect(DataRedactor.redact(text, placeholder: :tagged)).to eq("x [REDACTED:CUSTOM] end")
+        expect(spans(text)).to eq([["ref", :custom, "ref:#{aws}"]])
+      end
+
+      it "reports the original text of a custom match containing a built-in one, once" do
+        DataRedactor.add_pattern(name: "user", regex: "user:[^;]+", tag: :contact)
+        text = "id=user:john@example.com;x"
+        expect(DataRedactor.redact(text)).to eq("id=[REDACTED];x")
+        expect(spans(text)).to eq([["user", :contact, "user:john@example.com"]])
+      end
+
+      it "names the merged match after the longest match at its start" do
+        DataRedactor.add_pattern(name: "long_key", regex: "AKIA[0-9A-Z]{16}-suffix")
+        expect(spans("#{aws}-suffix")).to eq([["long_key", :custom, "#{aws}-suffix"]])
+      end
+
+      it "compares single matches for the name, not already merged ones" do
+        # one (5 bytes) grows to 9 through two; three (7 bytes) is still the
+        # longest single match at the start.
+        DataRedactor.add_pattern(name: "one", regex: "QQ-aa")
+        DataRedactor.add_pattern(name: "two", regex: "aa-bbb")
+        DataRedactor.add_pattern(name: "three", regex: "QQ-aa-b")
+        expect(spans("QQ-aa-bbb")).to eq([["three", :custom, "QQ-aa-bbb"]])
+      end
+
+      it "keeps the built-in name when both match exactly the same text" do
+        DataRedactor.add_pattern(name: "my_email", regex: "[a-z]+@example[.]com")
+        expect(spans("mail john@example.com x")).to eq([["email", :contact, "john@example.com"]])
+      end
+
+      it "names the match after the custom pattern when the built-in is filtered out" do
+        DataRedactor.add_pattern(name: "my_email", regex: "[a-z]+@example[.]com")
+        expect(spans("mail john@example.com x", only: [:custom])).to eq([["my_email", :custom, "john@example.com"]])
+      end
+
+      it "merges two overlapping custom matches" do
+        DataRedactor.add_pattern(name: "left", regex: "LL-[a-z]{4}")
+        DataRedactor.add_pattern(name: "right", regex: "[a-z]{2}-RR[0-9]{3}")
+        expect(DataRedactor.redact("x LL-abcd-RR123 y")).to eq("x [REDACTED] y")
+        expect(spans("x LL-abcd-RR123 y")).to eq([["left", :custom, "LL-abcd-RR123"]])
+      end
+
+      it "never matches a custom pattern against the placeholder" do
+        DataRedactor.add_pattern(name: "caps", regex: "[A-Z]{8}")
+        text = "mail john@example.com ABCDEFGH"
+        expect(DataRedactor.redact(text)).to eq("mail [REDACTED] [REDACTED]")
+        expect(spans(text)).to eq([["email", :contact, "john@example.com"], ["caps", :custom, "ABCDEFGH"]])
+      end
+
+      it "hashes and measures the original text of a merged match" do
+        DataRedactor.add_pattern(name: "suffix", regex: "EXAMPLE-suffix-[0-9]+")
+        text = "#{aws}-suffix-12345"
+        expect(DataRedactor.redact(text, placeholder: :length)).to eq("[REDACTED:#{text.bytesize}]")
+        expect(DataRedactor.redact(text, placeholder: :tagged_length))
+          .to eq("[REDACTED:CREDENTIALS:#{text.bytesize}]")
+        expect(DataRedactor.redact(text, placeholder: :hash))
+          .not_to eq(DataRedactor.redact("#{aws}-suffix-12346", placeholder: :hash))
+      end
+
+      # A redacted neighbour counts as a word boundary, so a boundary: true token
+      # joined to one with no separator is still found.
+      describe "a boundary: true token directly joined to a match" do
+        before { DataRedactor.add_pattern(name: "emp", regex: "emp[0-9]{4}", boundary: true) }
+
+        it "is redacted after a built-in match" do
+          expect(spans("#{aws}emp1234 end")).to eq([["aws_access_key_id", :credentials, aws], ["emp", :custom, "emp1234"]])
+          expect(DataRedactor.redact("#{aws}emp1234 end")).to eq("[REDACTED][REDACTED] end")
+        end
+
+        it "is redacted before a built-in match" do
+          expect(DataRedactor.redact("a emp1234#{aws}")).to eq("a [REDACTED][REDACTED]")
+        end
+
+        it "is redacted between two built-in matches" do
+          github = "ghp_#{'aB3d' * 9}"
+          expect(DataRedactor.redact("#{aws}emp1234#{github}")).to eq("[REDACTED]" * 3)
+        end
+
+        it "is redacted around an embedded NUL" do
+          expect(DataRedactor.redact("#{aws}emp1234\0emp5678#{aws}")).to eq("[REDACTED][REDACTED]\0[REDACTED][REDACTED]")
+        end
+
+        it "is redacted after a match of a custom pattern registered earlier" do
+          DataRedactor.clear_custom_patterns!
+          DataRedactor.add_pattern(name: "ord", regex: "ORD-[0-9]{2}x")
+          DataRedactor.add_pattern(name: "emp", regex: "emp[0-9]{4}", boundary: true)
+          expect(spans("ORD-12xemp1234 end")).to eq([["ord", :custom, "ORD-12x"], ["emp", :custom, "emp1234"]])
+        end
+
+        it "is still left alone inside a longer word" do
+          expect(DataRedactor.redact("#{aws}emp12345 end")).to eq("[REDACTED]emp12345 end")
+          expect(DataRedactor.redact("xemp1234 #{aws}")).to eq("xemp1234 [REDACTED]")
+        end
+      end
+
+      it "leaves the input string unchanged" do
+        DataRedactor.add_pattern(name: "emp", regex: "emp[0-9]{4}", boundary: true)
+        text = "#{aws}emp1234#{aws}\0emp1234 end".freeze
+        copy = text.dup
+        DataRedactor.redact(text)
+        DataRedactor.scan(text)
+        expect(text).to eq(copy)
+      end
+
+      it "matches accented characters next to a built-in match" do
+        DataRedactor.add_pattern(name: "city", regex: "Citt[àa]-[0-9]+")
+        text = "#{aws}Città-42 è"
+        expect(DataRedactor.redact(text)).to eq("[REDACTED][REDACTED] è")
+        expect(DataRedactor.redact(text).encoding).to eq(Encoding::UTF_8)
+      end
+    end
+
+    # A pattern that can match nothing used to insert a placeholder at every
+    # position and write past the end of the output buffer.
+    describe "a pattern that can match the empty string" do
+      before { DataRedactor.add_pattern(name: "maybe_x", regex: "x*") }
+
+      it "redacts only the non-empty matches" do
+        expect(DataRedactor.redact("aaxxa")).to eq("aa[REDACTED]a")
+        expect(DataRedactor.scan("aaxxa")[:matches].map { |m| [m[:start], m[:value]] }).to eq([[2, "xx"]])
+      end
+
+      it "leaves text without a match alone, at any length" do
+        [0, 1, 3, 24, 100, 5_000].each do |n|
+          text = ("ab, " * n).byteslice(0, n)
+          expect(DataRedactor.redact(text)).to eq(text)
+          expect(DataRedactor.scan(text)).to eq(redacted: text, matches: [])
+        end
+      end
+    end
+
     describe ".remove_pattern" do
       it "removes a named pattern and returns true" do
         DataRedactor.add_pattern(name: "emp_id", regex: "EMP-[0-9]{6}")

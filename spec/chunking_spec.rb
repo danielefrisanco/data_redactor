@@ -142,6 +142,36 @@ RSpec.describe DataRedactor do
           end
         end
       end
+
+      # The run's built-in match and the custom token's overlap; each half of the
+      # merged span is put on either side of the commit limit and the window end.
+      it "merges a custom token with a built-in match around a window edge as a single pass does" do
+        DataRedactor.add_pattern(name: "my_token", regex: "MYTOKEN-[g-z]{12}")
+        DataRedactor.add_pattern(name: "emp", regex: "emp[0-9]{4}", boundary: true)
+        {
+          "run then token"        => "/#{'aB3' * 15}/MYTOKEN-ghijklmnopqr",
+          "token joined directly" => "AKIAIOSFODNN7EXAMPLEemp1234",
+        }.each do |label, block|
+          [true, false].product([cs - ov, cs], (0..block.bytesize).step(3).to_a).each do |spaces, at, left|
+            text = plant_tokens([at - left], total: 2 * cs + 100, spaces: spaces) { ",#{block}," }
+            result = DataRedactor.scan(text)
+            where = "#{label}, #{left} bytes left of #{at}, spaces: #{spaces}"
+            expect(result).to eq(whole_text_scan(text)), where
+            expect(result[:redacted]).to eq(text.sub(block, label.start_with?("run") ? "[REDACTED]" : "[REDACTED]" * 2)), where
+            expect(DataRedactor.redact(text)).to eq(result[:redacted]), where
+          end
+        end
+      end
+
+      it "grows the window for a merged match that runs past the window end" do
+        DataRedactor.add_pattern(name: "blob", regex: "EXAMPLE:[a-z-]+")
+        block = "AKIAIOSFODNN7EXAMPLE:#{'x-' * 1_500}"
+        text = plant_tokens([cs - ov - 100], total: 2 * cs + 100, spaces: false) { "#{block}," }
+        result = DataRedactor.scan(text)
+        expect(result).to eq(whole_text_scan(text))
+        expect(result[:matches].map { |m| [m[:name], m[:value]] }).to eq([["aws_access_key_id", block]])
+        expect(DataRedactor.redact(text)).to eq(whole_text_redact(text))
+      end
     end
   end
 
