@@ -45,8 +45,8 @@ acceptance_criteria:
 - Throughput on the existing benchmark is not measurably worse
 - CHANGELOG.md has a Fixed entry under [Unreleased] stating the downside, and the TODO.md entry moves
   to DONE.md
-- No part of a token joined to a long run by / or + stays visible, and overlapping matches merge in mm_resolve
-  (user decision after the first review)
+- No part of a token matched by a built-in pattern and joined to a long run by / or + stays visible, and
+  overlapping matches merge in mm_resolve (user decision after the first review)
 plan: []
 notes:
 - at: 2026-12-23 16:42
@@ -80,3 +80,11 @@ notes:
     a 1-400 char run (4800): partly visible 1447 on main, 3452 with 2987e08, 0 now. Speed vs main, alternated:
     no slowdown on 1 MB log, dense emails, 9-digit IDs, base64 run. 471 specs, resolver oracle, alloc
     gate, ASan fuzz: PASS.'
+- at: 2026-12-23 17:28
+  text: 'REVIEW: FAIL — built-in tokens fixed, but a 40+ char run can swallow the start of a custom-pattern
+    token (customs run after built-ins on the rewritten text and never reach mm_resolve); CHANGELOG must
+    say built-in and mention padded pieces'
+- at: 2026-12-23 17:30
+  text: 'ANSWER (user, 2026-12-23): finish with the custom-pattern limit documented; the last criterion
+    now covers built-in patterns only. The custom-pattern fix is TASK-009, which blocks the 0.18.1 release
+    and is not started yet.'

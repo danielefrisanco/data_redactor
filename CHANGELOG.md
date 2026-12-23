@@ -26,15 +26,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   case:** text whose unbroken pieces between `=` signs are all under 40 characters
   is no longer redacted by this pattern, even if it is longer in total:
   `sessionid=<32 hex>`, or `sig=<24 chars>=<24 chars>`. It used to be, mostly,
-  only because the pieces and the `=` together reached 40 characters. Keys the gem
+  only because the pieces and the `=` together reached 40 characters. A piece that
+  reaches 40 with its own `=` or `==` padding still redacts. Keys the gem
   recognises (`password=`, `token=`, …) still redact values from 6 characters.
-- **Overlapping matches no longer leave part of a secret visible.** When two
-  patterns matched overlapping text, the one starting later was dropped, and any
+- **Overlapping built-in matches no longer leave part of a secret visible.** When
+  two built-in patterns matched overlapping text, the one starting later was dropped, and any
   of it past the end of the first stayed in the clear: a long path segment
   followed by `/john.doe@example.com` could leave the end of the address. The two
   now merge into one redaction covering both. `scan` reports it as one match,
   named after the longest match at its start, with `:value` covering the whole
-  merged text.
+  merged text. **Custom patterns are not covered yet:** they run after the
+  built-ins, on text that is already redacted, so a custom token whose start was
+  taken by a built-in match keeps its end visible. With the longer AWS match above
+  this happens more often than in 0.18.0 when a custom token follows a run of 40+
+  characters directly or after `/` or `+`.
 - **Inputs over 64 KB no longer leak a secret cut by a chunk boundary.** `redact`
   and `scan` split large inputs into 64 KB chunks and scanned each on its own, so
   a token straddling a cut came out in the clear at every cut. A long single line

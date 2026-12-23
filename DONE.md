@@ -161,7 +161,15 @@ serve both neighbours" below).
   separator, sits in an unbroken piece under 40 bytes, or is past the 255 cap.
   The pieces under 40 are the accepted cost (`sessionid=<32 hex>`,
   `sig=<24>=<24>`): they were redacted only when they and the `=` together reached
-  40. Speed, old and new builds alternated: no slowdown on 1 MB of log lines,
+  40. A piece that reaches 40 with its own padding still redacts.
+
+  Not covered: custom patterns, which run after the built-ins on the rewritten
+  text and never reach `mm_resolve`. A custom token joined by `/` or `+` to a run
+  of 1 to 300 characters was partly visible at 49 of 300 lengths before and is at
+  237 now (joined directly: 49 and 236). TASK-009 has to fix this before 0.18.1
+  is released.
+
+  Speed, old and new builds alternated: no slowdown on 1 MB of log lines,
   dense emails, 9-digit IDs or one base64 run. Lines of nothing but
   `sessionid=<32 hex>` are 23% slower (119 → 146 ms/MB), because a failed run is
   retried from each byte (TASK-006); that is still cheaper than 39-char runs,
