@@ -1,11 +1,11 @@
 id: TASK-005
 title: 'Spike: evaluate an RE2-style forward+reverse linear scan for the engine'
-type: chore
-status: todo
+type: spike
+status: done
 priority: high
 created: '2026-12-13'
-updated: '2026-12-13'
-branch: null
+updated: '2026-12-23'
+branch: spike/005-spike-evaluate-an-re2-style-forward-reve
 depends_on: []
 context: "Study and prototype only. No shipped code in ext/. Decides between option 3 (this) and\noption\
   \ 1 (TASK-006, failed-DFA-state memo) for the quadratic-engine problem.\n\nProfiling 2026-12-13 (scratch\
@@ -36,11 +36,45 @@ context: "Study and prototype only. No shipped code in ext/. Decides between opt
   \ the adversarial shapes.\n5. Would it let built-ins drop windowing (and close the long-match leak at\
   \ cuts)?"
 acceptance_criteria:
-- A new docs/research_log.md section answers questions 1-5, with measurements on the shapes 'x…x', 'x…x@x',
-  'a…a://b' and random base64 (16 KB vs 32 KB ratio) plus the realistic benchmark corpus
+- docs/spikes/TASK-005-*.md answers questions 1-5 (docs/research_log.md gets a short section with the
+  result and a link), with measurements on the shapes 'x…x', 'x…x@x', 'a…a://b' and random base64 (16
+  KB vs 32 KB ratio) plus the realistic benchmark corpus
 - A differential check of the prototype against the current engine's output is reported (inputs, count,
   mismatches)
 - The section ends with an explicit recommendation, option 3 or option 1 (TASK-006), for the user to decide
 - Prototype code lives in benchmark/ or scratch, nothing under ext/ changes
 plan: []
-notes: []
+notes:
+- at: 2026-12-13 17:36
+  text: started on spike/005-spike-evaluate-an-re2-style-forward-reve
+- at: 2026-12-13 17:37
+  text: 'ANSWER: findings location → full findings in docs/spikes/TASK-005-<slug>.md; short docs/research_log.md
+    section with the result and a link'
+- at: 2026-12-13 18:05
+  text: 'ANSWER: prototype location → benchmark/ (committed on the spike branch, re-runnable)'
+- at: 2026-12-13 18:16
+  text: 'ANSWER: temp data → benchmark/spike_out/ (untracked, never committed, delete at end)'
+- at: 2026-12-13 19:06
+  text: 'DRAFT findings in docs/spikes/TASK-005-forward-reverse-scan.md (options listed, no recommendation
+    yet). Paused by user; next: 5000-fuzz result, re-time corpus mode 2, maybe option 1 prototype, answer
+    Q1-5, recommend.'
+- at: 2026-12-23 18:12
+  text: 'Findings complete, recommendation: option 1 (failed-state memo, TASK-006) with a hand-over after
+    a 32-byte failed attempt. Both options: 0 mismatches, linear, about 5% on normal text. Four built-ins
+    are quadratic, not two (also keyname_anchored and aws_s3_presigned_url). Waiting for the user''s decision.'
+- at: 2026-12-23 18:15
+  text: 'ANSWER: user chose option 1 (memo, TASK-006) and accepted about 5% on normal text. Worst-case
+    search repeated at the final 32-byte threshold: 15603 inputs, nothing quadratic with either option.'
+- at: 2026-12-23 18:28
+  text: 'REVIEW round 1: PASS with four findings, all addressed: limits section (NFA patterns, matches
+    that read past their end), targeted inputs plus a broken-memo build that must fail, a 5% pass line
+    in TASK-006, and the note on the lost 5,000-input output. The hand-over now also covers matches that
+    read far past their end, so all numbers were taken again. Sent back for a second look.'
+- at: 2026-12-23 18:35
+  text: 'REVIEW: PASS — second round, on the final design: broken memo is caught, 0 differences in 2,000,000
+    extra runs of the after-match hand-over. Its last findings (reverse DFA size, unsaved threshold and
+    limits runs, two TASK-006 criteria) were corrected afterwards and only change the docs.'
+- at: 2026-12-23 18:36
+  text: done — questions 1-5 answered with measurements, comparison reported (0 mismatches, a broken memo
+    is caught), option 1 recommended and chosen by the user, nothing under ext/ changed. 471 specs pass,
+    prototype rebuilds from an empty folder, benchmark/spike_out/ deleted.

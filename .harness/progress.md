@@ -28,3 +28,9 @@ Append-only. Newest entry at the bottom. Written by `/harness:handoff` and `/har
 - Accepted by the user: pieces under 40 chars after unknown keys (`sessionid=<32 hex>`) are visible again. Known limit: custom patterns never reach `mm_resolve`, and leaks of part of a custom token got more frequent. TASK-009 (todo, not started) fixes that and **blocks the 0.18.1 release**.
 - 29 new specs (471 total), resolver check rewritten to the merge rule. Reviewer PASS on the third round. CHANGELOG Fixed, TODO → DONE. The GitHub wiki was not checked; its pattern and engine pages may need updating at release.
 - Commits: 2987e08 (pattern), c11be85 (overlap merge), 8236e69 (docs), plus task bookkeeping. Branch `fix/008-stop-the-aws-key-pattern-matching-across`: user to push and open the PR.
+
+## 2026-12-23 — TASK-005 done: Spike on a linear scan for the engine
+- Two prototypes against today's `scan_one`: a failed-state memo and a reverse pass. Both gave identical output and are linear for every built-in. The user chose the memo (TASK-006) and accepted about 5% on normal text; the final design measured 2% to 4%, with noise up to about 6%.
+- Four built-ins are quadratic, not two: `email`, `uri_with_password`, the key-name (`token=`/`password=`) pattern and the S3 presigned URL. TASK-006 is rewritten around this; TASK-007 has a note and needs refining if it ships first.
+- Findings, limits and tables: `docs/spikes/TASK-005-forward-reverse-scan.md`; prototype: `benchmark/run_spike_fwd_rev.sh` (stops working once `scan_one` changes). Reviewer PASS on two rounds.
+- No gem code changed: the slowness is still there until TASK-006. Branch `spike/005-spike-evaluate-an-re2-style-forward-reve`: user to push and take draft PR #67 out of draft.
