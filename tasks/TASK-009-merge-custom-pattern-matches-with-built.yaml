@@ -1,0 +1,45 @@
+id: TASK-009
+title: Merge custom-pattern matches with built-in ones so no token end leaks
+type: fix
+status: todo
+priority: high
+created: '2026-12-23'
+updated: '2026-12-23'
+branch: null
+depends_on:
+- TASK-008
+context: 'Found 2026-12-23 in the TASK-008 review. BLOCKS THE 0.18.1 RELEASE (user decision, 2026-12-23):
+  0.18.1 must not ship until this is merged. Created only; the user said not to start it yet.
+
+
+  Custom patterns (add_pattern) run after the built-ins, on the text the built-ins already redacted (redact_customs_locked
+  in ext/data_redactor/redact.c, scan_customs_locked in scan.c), and never reach mm_resolve. When a built-in
+  match takes the start of a custom token, the custom pattern no longer matches and the rest stays visible.
+  Example with MYTOKEN-[g-z]{12} registered: a "/" + 45 letters + "/MYTOKEN-ghijklmnopqr" gives [REDACTED]-ghijklmnopqr.
+  The same happens without a long run: with EXAMPLE-suffix-[0-9]+ registered, AKIAIOSFODNN7EXAMPLE-suffix-12345
+  gives [REDACTED]-suffix-12345, on main as well.
+
+
+  Measured with runs of 1 to 300 characters before the custom token, partly visible at: joined by / or
+  +, 49 of 300 on main and 237 after TASK-008; joined directly, 49 and 236; joined by =, 49 and 0; by
+  - or space, 0 and 0. Older than TASK-008, but its {40,255} run makes it far more common.
+
+
+  Direction (not tried, not timed): match custom patterns on the original text and merge their matches
+  with the built-in ones in mm_resolve, for both redact and scan. To settle when refining: which name
+  and tag a merged span gets when a custom and a built-in overlap; how the window commit limit works for
+  inputs over 64 KB; custom regexes run through glibc regexec under the custom-pattern mutex, where no
+  Ruby API may be called.'
+acceptance_criteria:
+- A custom token joined to a run of 1 to 300 characters by /, + or nothing leaves no part visible, in
+  redact and in scan
+- A custom match overlapping a built-in match is merged with it, whichever one starts first
+- Inputs over 64 KB give the same result as a single pass for custom tokens around a window edge
+- Speed is measured with 0, 1 and 10 custom patterns against main and reported; no measurable slowdown
+  with 0
+- New specs fail on the current code; bundle exec rake, the resolver check, the allocation gate and the
+  ASan fuzz pass
+- The custom-pattern limit is removed from CHANGELOG.md and README.md, and the TODO.md entry moves to
+  DONE.md
+plan: []
+notes: []
