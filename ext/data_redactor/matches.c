@@ -48,9 +48,8 @@ static const char *char_start(const char *at, const char *first) {
  * groups: [0]=full match  [1]=left boundary  [2]=CORE  [3]=right boundary
  * and only CORE is recorded.
  *
- * Boundary alternatives stop glibc from skipping ahead to where a match can start,
- * so `core` is looked for on its own first (about 8 times faster) and the full
- * pattern only from there.
+ * glibc tries every position, slowly when the pattern starts with a boundary, so
+ * the search skips ahead to `prefix` and starts at the character before it.
  *
  * A match may be empty (`x*`). It is not recorded, and the search moves on by
  * one byte.
@@ -61,10 +60,11 @@ static int search_string(custom_query_t *q, const char *text, const char *cursor
     for (;;) {
         const char *at = cursor;
         int flags = eflags;
-        if (q->core) {
-            if (regexec(q->core, cursor, 1, m, flags) != 0) return 1;
-            q->found_core = 1;
-            if (m[0].rm_so > 0) at = char_start(cursor + m[0].rm_so - 1, cursor);
+        if (q->prefix) {
+            const char *hit = strstr(cursor, q->prefix);
+            if (!hit) return 1;
+            q->found_prefix = 1;
+            if (hit > cursor) at = char_start(hit - 1, cursor);
             if (at > cursor) flags |= REG_NOTBOL;
         }
         if (regexec(q->re, at, q->boundary ? 4 : 1, m, flags) != 0) return 1;
@@ -160,7 +160,7 @@ static int search_stretches(custom_query_t *q, char *text, size_t len, const mat
                             int *crossed) {
     size_t from = 0;
     found->n = 0;
-    if (q->core && !q->found_core) return 1;
+    if (q->prefix && !q->found_prefix) return 1;
     for (size_t i = 0; i <= spans->n; i++) {
         size_t to = i < spans->n ? spans->ev[i].start : len;
         int touches = 0;
@@ -208,13 +208,13 @@ static int resolve_copy(match_list_t *spans, const match_list_t *list, size_t n)
 int find_custom_matches(char *text, size_t len, custom_query_t *customs, int n_customs,
                         match_list_t *list) {
     size_t n_builtin = list->n;
-    int found_core = 0;
+    int may_match = 0;
     for (int i = 0; i < n_customs; i++) {
-        customs[i].found_core = 0;
+        customs[i].found_prefix = 0;
         if (!search_range(&customs[i], text, 0, len, 0, list)) return 0;
-        found_core |= !customs[i].core || customs[i].found_core;
+        may_match |= !customs[i].prefix || customs[i].found_prefix;
     }
-    if (!found_core) return 1;
+    if (!may_match) return 1;
 
     /* The matches found above are grouped by pattern, in the order of `customs`. */
     match_list_t spans = { NULL, 0, 0 }, found = { NULL, 0, 0 };

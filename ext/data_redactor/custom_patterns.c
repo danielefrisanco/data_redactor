@@ -40,7 +40,7 @@ static void free_custom_at(int idx) {
     free(custom_patterns[idx].name);
     free(custom_patterns[idx].source);
     regfree(&custom_patterns[idx].compiled);
-    if (custom_patterns[idx].has_core) regfree(&custom_patterns[idx].core);
+    free(custom_patterns[idx].prefix);
 }
 
 VALUE rb_add_pattern(VALUE self, VALUE rb_name, VALUE rb_source,
@@ -63,7 +63,7 @@ VALUE rb_add_pattern(VALUE self, VALUE rb_name, VALUE rb_source,
         pat_to_compile = (char *)source;
     }
 
-    regex_t compiled, core;
+    regex_t compiled;
     int ret = regcomp(&compiled, pat_to_compile, REG_EXTENDED);
     free(wrapped);
 
@@ -76,9 +76,7 @@ VALUE rb_add_pattern(VALUE self, VALUE rb_name, VALUE rb_source,
         rb_raise(eClass, "%s", errbuf);
     }
 
-    char *core_source = dup_core(source, boundary);
-    int has_core = core_source && regcomp(&core, core_source, REG_EXTENDED) == 0;
-    free(core_source);
+    char *prefix = dup_prefix(source);
     unsigned char bytes[256];
     classify_bytes(source, boundary, bytes);
 
@@ -88,7 +86,7 @@ VALUE rb_add_pattern(VALUE self, VALUE rb_name, VALUE rb_source,
     custom_patterns_lock();
 
     const char *err = NULL;
-    int stored = 0; /* 1 once the regexes are owned by a slot (don't regfree them) */
+    int stored = 0; /* 1 once `compiled` and `prefix` are owned by a slot (don't free them) */
     int idx = find_custom_by_name(name);
     if (idx >= 0) {
         free_custom_at(idx);
@@ -112,8 +110,7 @@ VALUE rb_add_pattern(VALUE self, VALUE rb_name, VALUE rb_source,
     custom_patterns[idx].compiled = compiled;
     custom_patterns[idx].tag      = tag_bit;
     custom_patterns[idx].boundary = boundary;
-    custom_patterns[idx].has_core = has_core;
-    if (has_core) custom_patterns[idx].core = core;
+    custom_patterns[idx].prefix   = prefix;
     memcpy(custom_patterns[idx].bytes, bytes, sizeof(bytes));
     stored = 1;
 
@@ -126,7 +123,7 @@ unlock:
     if (err) {
         if (!stored) {
             regfree(&compiled);
-            if (has_core) regfree(&core);
+            free(prefix);
         }
         rb_raise(rb_eNoMemError, "%s", err);
     }

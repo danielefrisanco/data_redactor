@@ -163,7 +163,8 @@ static void drive_customs(custom_query_t *customs, int n_customs,
 }
 
 typedef struct {
-    regex_t       re, core;
+    regex_t       re;
+    char         *prefix;
     unsigned char bytes[256];
 } compiled_t;
 
@@ -194,13 +195,11 @@ static void run_custom_fuzz(const int *bits, long iters) {
         compiled_t *c = &compiled[i];
         int boundary = patterns[i].boundary_source != NULL;
         const char *source = boundary ? patterns[i].boundary_source : patterns[i].source;
-        char *core = dup_core(source, boundary);
-        if (regcomp(&c->re, patterns[i].source, REG_EXTENDED) != 0 ||
-            (core && regcomp(&c->core, core, REG_EXTENDED) != 0)) fail_custom("regcomp failed");
+        if (regcomp(&c->re, patterns[i].source, REG_EXTENDED) != 0) fail_custom("regcomp failed");
+        c->prefix = dup_prefix(source);
         classify_bytes(source, boundary, c->bytes);
-        custom_query_t q = { &c->re, boundary, core ? &c->core : NULL, c->bytes, NUM_PATTERNS + i, 0 };
+        custom_query_t q = { &c->re, boundary, c->prefix, c->bytes, NUM_PATTERNS + i, 0 };
         customs[i] = q;
-        free(core);
     }
 
     char buf[256];
@@ -215,7 +214,7 @@ static void run_custom_fuzz(const int *bits, long iters) {
     }
     for (int i = 0; i < N_RES; i++) {
         regfree(&compiled[i].re);
-        if (customs[i].core) regfree(&compiled[i].core);
+        free(compiled[i].prefix);
     }
 }
 
@@ -232,7 +231,7 @@ static void run_source_fuzz(long iters) {
             strcat(buf, parts[sm_next() % (sizeof(parts) / sizeof(parts[0]))]);
         char *source = strdup(buf);
         for (int boundary = 0; boundary < 2; boundary++) {
-            free(dup_core(source, boundary));
+            free(dup_prefix(source));
             classify_bytes(source, boundary, bytes);
         }
         free(source);

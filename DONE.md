@@ -196,31 +196,37 @@ serve both neighbours" below).
 
   Which stretches need it is decided from the matches and from the pattern's
   source (`pattern_source.c`): which neighbours can block it, and which characters
-  it can match at all. Looking for a pattern's core before the full
-  boundary-checking pattern keeps the second search cheap, as glibc can't skip
-  ahead with `(^|[^...])` in front. Patterns with their own `^` or `$` don't get
-  that shortcut: inside such a wrapper, glibc's `^` also matches after a newline.
+  a token can start and end with. The search also skips ahead with `strstr` to the
+  fixed text a pattern starts with, if it has any.
+
+  Dead end: skipping ahead with a second regex, the pattern without its boundary
+  check, was faster still on normal text but quadratic on a long run of letters or
+  digits. `[a-z]+x` with `boundary: true` took 2 s and not 11 ms on 16,000 `a`s,
+  because without the boundary a match can start at every one of them. The second
+  review caught it; the specs now compare the two times.
 
   Naming: the user chose the built-ins' rule (longest match at the start, ties to
   the lower id, so to the built-in). It needs every single match, not merged
   spans, which is why the events are resolved once at the end.
 
   Runs of 1 to 300 characters before a custom token: 0 partly visible, for every
-  joiner. Compared byte by byte with the previous version on 600,000 random joins of
-  tokens and separators, 400,000 of them with random patterns: nothing it hid is
+  joiner. Compared byte by byte with the previous version on 840,000 random joins of
+  tokens and separators, 640,000 of them with random patterns: nothing it hid is
   visible now, except in inputs where a custom pattern had matched the letters of
-  a placeholder itself (52 of the 200,000 with ordinary patterns, about 1% with
-  random ones). A smaller version of that comparison is in the specs. An old heap
+  a placeholder itself (52 of the 200,000 with ordinary patterns, 0.6% with random
+  ones; those inputs were not looked into further). A smaller version of that
+  comparison is in the specs. An old heap
   overflow went away with the code it was in: a pattern that can match nothing
   (`x*`) wrote past the output buffer.
 
   Cost in instructions per call on 60 KB of log lines, before → after: no custom
-  patterns, unchanged; a plain one, `redact` +4.5% and `scan` -3%; a `name_pattern`,
-  +18% and -4%; a `boundary: true` one that occurs on every line, +5% and -14%; one
-  with a hand-written boundary that doesn't occur, -13% and -21%. The `redact` cost
-  is glibc reading the original text, 25% longer here than the redacted one. A
-  `name_pattern` gains little from the shortcut, since initials alone ("m R" in
-  "from Rome") often match its core.
+  patterns, unchanged; one starting with fixed text, `redact` -1% and `scan` -8%;
+  `[0-9]{6}` with `boundary: true`, +8% and -12%; a `name_pattern`, +11% and -10%;
+  one with a hand-written boundary that doesn't occur, -15% and -23%. Most of the
+  `redact` cost is glibc reading the original text, 25% longer here than the
+  redacted one: about 80% of it for `[0-9]{6}`, where the second search is 0.1% of
+  the total. That can't be saved, since the text `redact` used to skip is where
+  the leak was.
 - **Ship hygiene.** 256-example rspec suite green against the new engine;
   `extconf.rb` builds with no new dependency on glibc + musl/Alpine; end-to-end
   bench: 1 MB log **0.87 → 7.27 i/s** (~8.4× throughput; from 4× slower than pure

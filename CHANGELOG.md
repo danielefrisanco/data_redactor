@@ -46,12 +46,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   original text (it could contain `[REDACTED]`), and `:start` is right after an
   earlier custom match too. When both match exactly the same text, the built-in
   still names it. A custom pattern no longer matches inside a placeholder.
-  Speed on log lines: with one custom pattern, `redact` is 2% to 5% slower, or 18%
-  with a `name_pattern`, because it now reads the original text and not the
-  shorter redacted one; `scan` is slightly faster. `boundary: true` patterns that
-  don't occur in the text cost far less than before: with ten patterns, five of
-  them like that, `redact` takes about 30% less time and `scan` 50% less on a
-  256 KB log. Nothing changes without custom patterns.
+  Speed on log lines: a pattern that starts with fixed text (`EMP-[0-9]{6}`) is now
+  looked for by that text first. With one of those, `redact` is as fast as before
+  and `scan` 7% faster; with ten, `redact` takes 43% less time and `scan` 57% less
+  on a 256 KB log. With one that starts with anything else, `redact` is about 8%
+  slower, or 11% with a `name_pattern`, because it now reads the original text and
+  not the shorter redacted one; `scan` is about 10% faster. Nothing changes without
+  custom patterns.
 - **A custom pattern that can match nothing (`x*`) no longer corrupts memory.** It
   inserted a placeholder at every position and wrote past the end of the output
   buffer, which could crash the process. Empty matches are now ignored.

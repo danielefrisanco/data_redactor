@@ -8,8 +8,7 @@ typedef struct {
     char    *name;
     char    *source;   /* original POSIX ERE string, for introspection */
     regex_t  compiled;
-    regex_t  core;     /* see dup_core; only if has_core */
-    int      has_core;
+    char    *prefix;   /* see dup_prefix */
     int      tag;      /* TAG_* bit */
     int      boundary; /* 1 if compiled with boundary wrapper */
     unsigned char bytes[256]; /* see classify_bytes */

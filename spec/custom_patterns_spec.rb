@@ -57,6 +57,49 @@ RSpec.describe DataRedactor do
       end
     end
 
+    # The search skips ahead to the text a pattern starts with, if that text is fixed.
+    describe "a pattern whose first characters are optional, repeated or one of several" do
+      [
+        ["emp1", "emp1"], ["e?mp1", "mp1"], ["e*mp1", "mp1"], ["e{0,1}mp1", "mp1"], ["e+mp1", "eeeemp1"],
+        ["(emp)?x1", "x1"], ["((emp)*)x1", "x1"], ["(emp|x)1", "x1"], ["((em|x)p)1", "xp1"], ["emp|x1", "x1"],
+        ["(emp1)+", "emp1emp1"], ["\\.e1", ".e1"], ["é?mp1", "mp1"], ["é1", "é1"], ["[e]mp1", "emp1"]
+      ].each do |regex, token|
+        it "finds #{token} with #{regex}" do
+          boundaries = ["(^|[^0-9A-Za-z])(#{regex})([^0-9A-Za-z]|$)", "(^|[^a-z])#{regex.include?("|") ? "(#{regex})" : regex}([^a-z]|$)"]
+          [regex, *boundaries].each do |source|
+            DataRedactor.add_pattern(name: "p", regex: source)
+            expect(DataRedactor.redact("a #{token} b")).not_to include(token), source
+            expect(DataRedactor.redact(token)).to eq("[REDACTED]"), source
+          end
+          next if regex.include?("(")
+
+          DataRedactor.add_pattern(name: "p", regex: regex, boundary: true)
+          expect(DataRedactor.redact("a #{token} b,#{token}")).to eq("a [REDACTED] b,[REDACTED]")
+        end
+      end
+    end
+
+    # Without a boundary these can start at every character, and each try reads the
+    # whole run. With one they can only start at its beginning, so the search must
+    # not try the rest.
+    describe "speed of boundary: true on a long run of letters or digits" do
+      def cpu_time(regex, text, boundary:)
+        DataRedactor.add_pattern(name: "p", regex: regex, boundary: boundary)
+        Array.new(3) do
+          started = Process.clock_gettime(Process::CLOCK_PROCESS_CPUTIME_ID)
+          DataRedactor.redact(text, only: [:custom])
+          Process.clock_gettime(Process::CLOCK_PROCESS_CPUTIME_ID) - started
+        end.min
+      end
+
+      { "[a-z]+x" => "a", "[a-z0-9.]+@corp\\.com" => "a1", "K1[A-Z0-9]*x" => "K1" }.each do |regex, unit|
+        it "is a fraction of the time without it for #{regex}" do
+          text = unit * (4_000 / unit.size)
+          expect(cpu_time(regex, text, boundary: true)).to be < cpu_time(regex, text, boundary: false) / 5
+        end
+      end
+    end
+
     describe "tokens of one to three characters" do
       aws = "AKIAIOSFODNN7EXAMPLE"
       [
@@ -229,7 +272,11 @@ RSpec.describe DataRedactor do
           ["checks the character before it", "[^0-9A-Za-z]emp[0-9]+", false, "#{aws}emp1234 end", "[REDACTED][REDACTED] end"],
           ["checks the character after it", "[0-9]{4}[^0-9]", false, "emp1234#{aws}", "emp[REDACTED]"],
           ["checks for a word edge", "\\<emp[0-9]+", false, "#{aws}emp1234 end", "[REDACTED][REDACTED] end"],
-          ["is a person's name", DataRedactor.name_pattern("Mario", "Rossi"), false, "#{aws}Mario Rossi, hi", "[REDACTED][REDACTED] hi"]
+          ["is a person's name", DataRedactor.name_pattern("Mario", "Rossi"), false, "#{aws}Mario Rossi, hi", "[REDACTED][REDACTED] hi"],
+          ["may start with an accented character", "é*mp1", true, "#{aws}mp1 end", "[REDACTED][REDACTED] end"],
+          ["is blocked only by its left boundary", "(^|[^A-Z])emp1([^0-9]|$)", false, "#{aws}emp1 end", "[REDACTED][REDACTED]end"],
+          ["is blocked only by its right boundary", "(^|[^0-9])emp1([^A-Z]|$)", false, "an emp1#{aws}", "an[REDACTED][REDACTED]"],
+          ["repeats its own boundary", "(^|[^A-Z])+emp1([^A-Z]|$)", false, "#{aws}emp1 end", "[REDACTED][REDACTED]end"]
         ].each do |label, regex, boundary, text, redacted|
           it "is redacted when it #{label}" do
             DataRedactor.add_pattern(name: "p", regex: regex, boundary: boundary)

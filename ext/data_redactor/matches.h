@@ -28,10 +28,10 @@ int find_builtin_matches(const char *input, size_t len, const int *bits, match_l
 typedef struct {
     const regex_t       *re;
     int                  boundary;     /* `re` was compiled through wrap_boundary */
-    const regex_t       *core;         /* see dup_core; NULL if it has none */
+    const char          *prefix;       /* see dup_prefix; NULL if it has none */
     const unsigned char *bytes;        /* see classify_bytes */
     int                  id;
-    int                  found_core;   /* set by find_custom_matches */
+    int                  found_prefix; /* set by find_custom_matches */
 } custom_query_t;
 
 /*

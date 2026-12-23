@@ -100,8 +100,8 @@ static VALUE find_customs_locked(VALUE p) {
         for (int i = 0; i < custom_count && NUM_PATTERNS + i < a->n_bits; i++) {
             if (!a->bits[NUM_PATTERNS + i]) continue;
             const custom_pattern_t *c = &custom_patterns[i];
-            custom_query_t q = { &c->compiled, c->boundary, c->has_core ? &c->core : NULL,
-                                 c->bytes, NUM_PATTERNS + i, 0 };
+            custom_query_t q = { &c->compiled, c->boundary, c->prefix, c->bytes,
+                                 NUM_PATTERNS + i, 0 };
             queries[n++] = q;
         }
         a->ok = find_custom_matches(text, a->in_len, queries, n, &set->spans) &&
