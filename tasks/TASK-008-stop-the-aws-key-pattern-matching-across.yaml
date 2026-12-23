@@ -1,0 +1,51 @@
+id: TASK-008
+title: Stop the AWS key pattern matching across = and leaking value tails
+type: fix
+status: in_progress
+priority: high
+created: '2026-12-23'
+updated: '2026-12-23'
+branch: fix/008-stop-the-aws-key-pattern-matching-across
+depends_on: []
+context: 'Found 2026-12-13 (TODO.md, first entry under "Engine & correctness"), cause confirmed 2026-12-23.
+  Built-in pattern 15 in ext/data_redactor/patterns.c is [A-Za-z0-9/+=]{40}. The class contains "=", so
+  in KEY=VALUE text the 40-byte block starts inside the key name and ends before the value does. mm_resolve
+  keeps this earlier-starting match and drops the correct key-name-anchored match (pattern 88), so the
+  end of the value stays visible. Wider than the TODO entry says: AWS_SECRET_ACCESS_KEY= followed by 40
+  chars leaves the last 4 visible, and keys that pattern 88 does not know (SOME_VAR=, sig=) leak too.
+
+
+  Decision (user, 2026-12-23): do not match across "=". Candidate regex, tried in a scratch build only:
+  ([A-Za-z0-9/+]{40}|[A-Za-z0-9/+]{39}=|[A-Za-z0-9/+]{38}==), which keeps padded 40-char base64 blocks
+  matching.
+
+
+  Rejected: merging overlapping matches in mm_resolve (SOME_VAR= and sig= still leak, key names get hidden,
+  scan output changes).
+
+
+  Accepted downside: values under 40 chars below unrecognised keys (e.g. sessionid= followed by 32 hex
+  chars) are no longer redacted. Today they mostly are, by accident.
+
+
+  Out of scope: the tail of a bare run longer than 40 chars, which existing specs pin as accepted.
+
+
+  Constraint (user): read and write only inside the project folder, and never read secrets.'
+acceptance_criteria:
+- 'These redact the whole value and keep the key name and "=" visible: ab,password= with 40 and 100 chars;
+  password= with 31 and 32; token= and api_key= with 50; AWS_SECRET_ACCESS_KEY=, SOME_VAR= and sig= with
+  40'
+- Bare 40-char values, including ones ending in "=" or "==", still redact in full
+- spec/patterns_spec.rb covers the cases above, plus one pinning that sessionid= with 32 hex chars is
+  left as is
+- bundle exec rake is green, and any existing spec whose expectation changes is listed in the task notes
+- A before/after comparison on random key=value inputs reports every value that is less redacted than
+  before, and all of them fall under the accepted downside
+- Throughput on the existing benchmark is not measurably worse
+- CHANGELOG.md has a Fixed entry under [Unreleased] stating the downside, and the TODO.md entry moves
+  to DONE.md
+plan: []
+notes:
+- at: 2026-12-23 16:42
+  text: started on fix/008-stop-the-aws-key-pattern-matching-across
