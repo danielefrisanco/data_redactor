@@ -1,7 +1,7 @@
 id: TASK-009
 title: Merge custom-pattern matches with built-in ones so no token end leaks
 type: fix
-status: in_progress
+status: review
 priority: high
 created: '2026-12-23'
 updated: '2026-12-23'
@@ -61,3 +61,23 @@ notes:
   text: 'Verified: 499 specs green (28 new; 16 of them fail on main); resolver check, allocation gate
     and ASan fuzz (now covers the custom pass) pass; valgrind 0 errors; 120,000 random inputs with 7 custom
     patterns: 18,516 hide more than main, none shows anything main hid.'
+- at: 2026-12-23 19:10
+  text: 'REVIEW: FAIL — a custom match overlapping a built-in one can hide the start of the next custom
+    match, which then stays visible; main hides it. Reproduced: [0-9]+ [0-9]{4} on ''host 10.0.0.1 4111
+    2222 end'' leaves 2222. Also CHANGELOG says 3% where 3.5% was measured.'
+- at: 2026-12-23 19:13
+  text: 'handoff: DONE: custom patterns match on the original text and merge with built-in matches in
+    redact and scan (ext/data_redactor/matches.c, redact.c, scan.c), with 28 new specs, a custom-pattern
+    benchmark and docs. 499 specs, resolver check, allocation gate and ASan fuzz pass. Review: FAIL. The
+    branch is NOT ready to merge: it leaks in a case main hides ([0-9]+ [0-9]{4} on "host 10.0.0.1 4111
+    2222 end" leaves 2222; two more inputs in the next steps). | NEXT (proposed, user has not approved
+    it yet): 1) matches.c: also search the stretches between spans when a custom match overlaps another
+    span; today both any_edge_splits_word in find_custom_matches and the splits_word test in search_joined_stretches
+    skip them. Not built or measured. 2) Specs for that input, for [a-z0-9]+ [0-9]{4} on "mail a@b.co
+    1234 5678 end" and for co [0-9]{2}[.]|[0-9]{2}[.][0-9]{2}[.] on "a@b.co 11.22.", plus a random comparison
+    with main using patterns that can start inside a built-in match (the 120,000-input one missed this).
+    3) CHANGELOG.md "up to 3%" is 3.5% measured; DONE.md "none shows anything that was hidden" is wrong
+    as a general claim. 4) Free the match set before the Ruby calls that can raise in build_redacted (redact.c);
+    match_hash in scan.c has the same small leak. Then measure CPU time again, rerun all checks and the
+    review. | BLOCKERS/QUESTIONS: go-ahead for the four fixes. Left alone on purpose: scan order of :matches
+    over 64 KB (lib/data_redactor.rb, unchanged by this branch).'
