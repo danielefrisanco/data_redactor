@@ -81,3 +81,13 @@ notes:
     match_hash in scan.c has the same small leak. Then measure CPU time again, rerun all checks and the
     review. | BLOCKERS/QUESTIONS: go-ahead for the four fixes. Left alone on purpose: scan order of :matches
     over 64 KB (lib/data_redactor.rb, unchanged by this branch).'
+- at: 2026-12-23 20:32
+  text: 'Review findings fixed in d28bb08. Leak: matches.c searches a stretch between matches again when
+    a custom match reaches or touches its end, or the pattern can be blocked by the character next to
+    it (pattern_source.c). Compared byte by byte with a build of main on 600,000 random inputs: nothing
+    main hid is visible, except in inputs where a pattern matched the letters of the placeholder. The
+    new specs fail on the previous commit and on 8 deliberately broken copies. 525 examples, 0 failures;
+    resolver check, allocation gate and ASan fuzz pass. Instructions per 60 KB log call vs main: no customs
+    unchanged; one plain redact +4.5% scan -3%; name_pattern +18%/-4%. CPU time with ten on a 256 KB log:
+    redact -30%, scan -51%. Match set now freed through rb_ensure. Docs corrected. Not checked: musl build,
+    GitHub wiki.'
