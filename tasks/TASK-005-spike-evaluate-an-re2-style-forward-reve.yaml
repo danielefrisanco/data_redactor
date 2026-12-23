@@ -1,7 +1,7 @@
 id: TASK-005
 title: 'Spike: evaluate an RE2-style forward+reverse linear scan for the engine'
 type: spike
-status: review
+status: done
 priority: high
 created: '2026-12-13'
 updated: '2026-12-23'
@@ -74,3 +74,7 @@ notes:
   text: 'REVIEW: PASS — second round, on the final design: broken memo is caught, 0 differences in 2,000,000
     extra runs of the after-match hand-over. Its last findings (reverse DFA size, unsaved threshold and
     limits runs, two TASK-006 criteria) were corrected afterwards and only change the docs.'
+- at: 2026-12-23 18:36
+  text: done — questions 1-5 answered with measurements, comparison reported (0 mismatches, a broken memo
+    is caught), option 1 recommended and chosen by the user, nothing under ext/ changed. 471 specs pass,
+    prototype rebuilds from an empty folder, benchmark/spike_out/ deleted.
