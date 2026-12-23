@@ -110,3 +110,28 @@ notes:
     not 11. A tenth copy passed because the line it broke was not needed, so that line was removed. All
     19 comparison sets (840,000 inputs) were run again on the final code: no leak. The length limit is
     a recommendation against, not a decision: the user suggested it and has not decided yet.'
+- at: 2026-12-23 21:18
+  text: 'REVIEW: FAIL — third review: no leak found, but custom patterns without boundary: true or a fixed
+    beginning are far slower than on main when a built-in match covers a long run, because the custom
+    pass now reads the original run ([a-z]+x on a URL with a 60,000-character password: reviewer measured
+    2.6 ms on main, 18.8 s on the branch). The CHANGELOG speed sentence is untrue for that case, and no
+    spec covers it.'
+- at: 2026-12-23 21:29
+  text: 'handoff: - DONE: third review was FAIL (no leak, but a slowdown for patterns without boundary:
+    true or a fixed beginning). Fixed in b4e0fe5: ext/data_redactor/matches.c searches at most 256 characters
+    (MAX_OVERLAP) at each end of what is already redacted, an upper limit as the user suggested. The reviewer''s
+    inputs now take the same time as on main, at most 1 ms more. Same commit: one character left visible
+    when the match before it used it as its boundary. 554 examples, 0 failures; resolver check, allocation
+    gate and ASan fuzz pass; no leak in 840,000 random inputs against main, with the limit at 256 and
+    at 3 (exception: inputs where a pattern matched main''s own placeholder, not looked into further).
+
+    - NEXT: 1) fourth review (harness:reviewer; same limits as before: no rm, nothing outside the project,
+    own files in baseline_main/review4). 2) On PASS finish /harness:complete-task TASK-009. 3) User pushes
+    the branch and opens the PR. 4) User deletes baseline_main/ (untracked; the comparison with main needs
+    it until the review passes).
+
+    - BLOCKERS/QUESTIONS: is the remaining slow case acceptable? Text full of secrets under 512 characters:
+    60 KB of 500-character URLs take 171 ms with [a-z]+x (main 2 ms) and 23 s with [^,]+x (main 12 ms,
+    but main also needs 21 s for that pattern on ordinary words). It is stated in CHANGELOG.md and DONE.md.
+    Dead ends: searching a pattern without its boundary first (quadratic). Not checked: musl build, GitHub
+    wiki.'
