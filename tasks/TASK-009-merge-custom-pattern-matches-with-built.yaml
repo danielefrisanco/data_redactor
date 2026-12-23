@@ -1,11 +1,11 @@
 id: TASK-009
 title: Merge custom-pattern matches with built-in ones so no token end leaks
 type: fix
-status: todo
+status: in_progress
 priority: high
 created: '2026-12-23'
 updated: '2026-12-23'
-branch: null
+branch: fix/009-merge-custom-pattern-matches-with-built
 depends_on:
 - TASK-008
 context: 'Found 2026-12-23 in the TASK-008 review. BLOCKS THE 0.18.1 RELEASE (user decision, 2026-12-23):
@@ -42,4 +42,6 @@ acceptance_criteria:
 - The custom-pattern limit is removed from CHANGELOG.md and README.md, and the TODO.md entry moves to
   DONE.md
 plan: []
-notes: []
+notes:
+- at: 2026-12-23 18:50
+  text: started on fix/009-merge-custom-pattern-matches-with-built
