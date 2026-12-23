@@ -772,6 +772,11 @@ RSpec.describe DataRedactor do
       input = "sessionid=#{'0123456789abcdef' * 2}"
       expect(DataRedactor.redact(input)).to eq(input)
     end
+
+    it "leaves pieces under 40 chars around an inner = alone when the key is unrecognised" do
+      input = "sig=#{'Ab1' * 8}=#{'Cd2' * 8}"
+      expect(DataRedactor.redact(input)).to eq(input)
+    end
   end
 
   describe "boundary-wrapped tokens sharing a one-byte separator" do

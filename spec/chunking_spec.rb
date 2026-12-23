@@ -145,15 +145,14 @@ RSpec.describe DataRedactor do
     end
   end
 
-  # Overlap-resolution behaviour: longest-match-wins, with pattern-id as the
-  # tiebreak for equal-length matches (mm_resolve in matcher.c). When two patterns
-  # match overlapping spans the LONGER span is kept; when two match the SAME span
-  # the lower pattern-id wins. Rationale and worked examples in
-  # docs/standalone_matcher_design.md "Overlap resolution". For a redaction gem the
-  # correct failure mode when uncertain is "redact more, not less" — the AKIA case
-  # below shows why: pattern-id priority (the pre-0.15 sequential-rewrite behaviour)
-  # would leave a secret partly unredacted.
-  describe "overlap resolution — longest-match-wins" do
+  # Overlap-resolution behaviour (mm_resolve in matcher.c): overlapping matches
+  # merge into one span covering all of them, named after the longest match at its
+  # start, with pattern-id as the tiebreak for equal lengths. Rationale and worked
+  # examples in docs/standalone_matcher_design.md "Overlap resolution". For a
+  # redaction gem the correct failure mode when uncertain is "redact more, not
+  # less" — the AKIA case below shows why: pattern-id priority (the pre-0.15
+  # sequential-rewrite behaviour) would leave a secret partly unredacted.
+  describe "overlap resolution — overlapping matches merge" do
     it "longest-match wins: a later-index pattern matching a LONGER span beats an earlier-index shorter one" do
       # aws_access_key_id (index 14) matches the leading 20 chars.
       # aws_secret_access_key (index 15) matches all 40 chars.
@@ -229,15 +228,38 @@ RSpec.describe DataRedactor do
       expect(result[:matches].map { |m| m[:name] }).to eq(["credit_card"])
     end
 
-    it "the longest github token wins over an aws_secret slice starting one byte later" do
+    it "a later match running past an earlier one extends it, keeping the earlier one's name" do
       # github_classic_pat (ghp_ + 36 = 40 chars) matches [0,40); aws_secret_access_key
-      # would match [4,44). Both are length 40, but github starts earlier, so its span
-      # is offered first and claims the region. The trailing 11-digit run abuts an
-      # alnum byte (no boundary), so the boundary-wrapped digit patterns can't match it.
+      # matches the unbroken run [4,51), which includes the trailing 11 digits.
       input = "ghp_ABCDEFGHIJabcdefghij0123456789ABCDEF85121612345"
       result = DataRedactor.scan(input)
-      expect(result[:matches].map { |m| m[:name] }).to eq(["github_classic_pat"])
-      expect(DataRedactor.redact(input)).to eq("[REDACTED]85121612345")
+      expect(result[:matches].map { |m| [m[:name], m[:value]] }).to eq([["github_classic_pat", input]])
+      expect(DataRedactor.redact(input)).to eq("[REDACTED]")
+    end
+
+    # A run of 40+ chars takes in the start of a token joined to it by / or +, and
+    # the token's own match then overlaps it. Dropping either one leaks its end.
+    {
+      "email"        => "john.doe@example.com",
+      "SendGrid key" => "SG.#{'aB3' * 7}x.#{'Zy9' * 14}x",
+      "AWS key id"   => "AKIAIOSFODNN7EXAMPLE",
+      "JWT"          => "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N",
+      "GitHub token" => "ghp_#{'aB3d' * 9}",
+      "UUID"         => "123e4567-e89b-42d3-a456-426614174000",
+    }.each do |label, token|
+      it "leaves no part of a token joined to a long run visible: #{label}" do
+        ["/", "+"].product((1..300).to_a).each do |joiner, n|
+          text = "/#{'aB3' * 100}".byteslice(0, n + 1) + "#{joiner}#{token} end"
+          from = n + 2
+          matches = DataRedactor.scan(text)[:matches]
+          hidden = matches.any? { |m| m[:start] <= from && m[:start] + m[:length] >= from + token.bytesize }
+          expect(hidden).to be(true), "#{n} chars then #{joiner}: #{DataRedactor.redact(text)}"
+        end
+      end
+    end
+
+    it "redacts a token joined to a long run in one piece" do
+      expect(DataRedactor.redact("/files/#{'a' * 45}/john.doe@example.com ok")).to eq("[REDACTED] ok")
     end
 
     it "only the prefix matches when no longer span is possible; leftovers survive verbatim" do

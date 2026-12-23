@@ -45,6 +45,8 @@ acceptance_criteria:
 - Throughput on the existing benchmark is not measurably worse
 - CHANGELOG.md has a Fixed entry under [Unreleased] stating the downside, and the TODO.md entry moves
   to DONE.md
+- No part of a token joined to a long run by / or + stays visible, and overlapping matches merge in mm_resolve
+  (user decision after the first review)
 plan: []
 notes:
 - at: 2026-12-23 16:42
@@ -63,3 +65,18 @@ notes:
     -> 270938. 628 values less redacted, all under 40 chars after keys the gem does not know (accepted
     downside); none of 40+ chars. Speed, old/new alternated: 1 MB log 127 -> 118 ms, 1 MB base64 run 372
     -> 375 ms (noise); lines of only sessionid=<32 hex> 119 -> 146 ms (+23%), see TASK-006.'
+- at: 2026-12-23 16:53
+  text: 'REVIEW: FAIL — {40,255} can swallow the start of a token joined by / or +, and the resolver then
+    drops that token, leaving its end visible; values with an inner = and parts under 40 chars are visible;
+    CHANGELOG/DONE overstate'
+- at: 2026-12-23 17:24
+  text: 'ANSWER (user, 2026-12-23): merge overlapping matches in mm_resolve on top of the pattern change.
+    Existing expectation changed: chunking_spec GitHub token + 11 digits is now redacted whole (was: digits
+    left visible); ci_resolve_check.c oracle rewritten to the merge rule.'
+- at: 2026-12-23 17:24
+  text: 'Re-check vs main, 40000 seeded inputs: visible value bytes 677537 -> 270938 (key=value) and 518123
+    -> 201721 (tokens, paths and long runs, random joiners). Every byte hidden on main and visible now
+    is a separator, in an unbroken piece under 40 chars, or past the 255 cap; no other case. Tokens after
+    a 1-400 char run (4800): partly visible 1447 on main, 3452 with 2987e08, 0 now. Speed vs main, alternated:
+    no slowdown on 1 MB log, dense emails, 9-digit IDs, base64 run. 471 specs, resolver oracle, alloc
+    gate, ASan fuzz: PASS.'

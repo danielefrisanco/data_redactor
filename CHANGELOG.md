@@ -18,14 +18,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   secret-key pattern accepted `=`, so its 40-character match could start inside
   the key name and end before the value did: `AWS_SECRET_ACCESS_KEY=<40 chars>`
   left the last 4 characters visible, and `password=`, `token=` and `api_key=`
-  with a long value left up to 39. It now matches the value only, so the key name
-  also stays readable: `AWS_SECRET_ACCESS_KEY=[REDACTED]`. Unbroken runs longer
-  than 40 characters are redacted whole, up to 255 per match, instead of in
+  with a long value left up to 39. A match no longer runs across `=`, so the key
+  name also stays readable: `AWS_SECRET_ACCESS_KEY=[REDACTED]`. Unbroken runs
+  longer than 40 characters are redacted whole, up to 255 per match, instead of in
   40-character blocks that left a tail; `scan` reports one longer match for them.
   A run over 255 characters can still leave up to 39. **Redacts less in one
-  case:** a value under 40 characters after a key the gem doesn't recognise
-  (`sessionid=<32 hex>`) is no longer redacted. It used to be, mostly, only
-  because key and value together reached 40 characters.
+  case:** text whose unbroken pieces between `=` signs are all under 40 characters
+  is no longer redacted by this pattern, even if it is longer in total:
+  `sessionid=<32 hex>`, or `sig=<24 chars>=<24 chars>`. It used to be, mostly,
+  only because the pieces and the `=` together reached 40 characters. Keys the gem
+  recognises (`password=`, `token=`, …) still redact values from 6 characters.
+- **Overlapping matches no longer leave part of a secret visible.** When two
+  patterns matched overlapping text, the one starting later was dropped, and any
+  of it past the end of the first stayed in the clear: a long path segment
+  followed by `/john.doe@example.com` could leave the end of the address. The two
+  now merge into one redaction covering both. `scan` reports it as one match,
+  named after the longest match at its start, with `:value` covering the whole
+  merged text.
 - **Inputs over 64 KB no longer leak a secret cut by a chunk boundary.** `redact`
   and `scan` split large inputs into 64 KB chunks and scanned each on its own, so
   a token straddling a cut came out in the clear at every cut. A long single line

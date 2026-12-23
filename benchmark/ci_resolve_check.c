@@ -3,15 +3,15 @@
  * mm_resolve checks each event against the LAST kept span only. That is correct
  * only because events are processed in (start asc, length desc, pattern_id asc)
  * order, which makes the kept spans ascending and non-overlapping. If that order
- * or the keep-rule ever changes, the shortcut silently drops or keeps the wrong
- * matches. The Ruby specs can't reach this directly: no built-in pattern emits a
+ * or the merge rule ever changes, the shortcut silently leaves matched bytes out
+ * or names the wrong pattern. The Ruby specs can't reach this directly: no built-in pattern emits a
  * zero-length event, and real scans rarely produce pathological overlap shapes.
  *
  * So this feeds mm_resolve hand-built and seeded-random event lists and checks
- * them against a brute-force oracle: the policy written as its definition (keep
- * an event iff it overlaps no kept span, O(n^2)). It also asserts the output
- * contract on its own terms: ascending start, no overlaps, no zero-length
- * events. Deterministic (fixed cases + fixed seed), so it is a hard gate.
+ * them against a brute-force oracle: the policy written as its definition, byte
+ * by byte (two neighbouring bytes share a span iff one event covers both). It
+ * also asserts the output contract on its own terms: ascending start, no
+ * overlaps, no zero-length events. Deterministic (fixed cases + fixed seed), so it is a hard gate.
  *
  * Build (from repo root):
  *   cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
@@ -21,7 +21,7 @@
  *   /tmp/ci_resolve_check
  *
  * Includes matcher.c directly (same as ci_asan_fuzz.c) to reach the resolver
- * and its sort comparator.
+ * without the Ruby extension around it.
  */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
@@ -34,6 +34,7 @@
 #include MATCHER_SRC
 
 #define MAX_EV 128
+#define MAX_POS 128
 
 static int failures = 0;
 
@@ -44,28 +45,31 @@ static void print_events(const char *label, const mm_match_t *ev, size_t n) {
     fprintf(stderr, "\n");
 }
 
-/* The policy as its definition: offer events longest-first at each start, keep
- * an event iff it overlaps no already-kept span, emit in ascending start.
- * Zero-length events redact nothing and are never kept. */
+/* The policy as its definition, without sorting events: a span runs on as long as
+ * some event covers both the current byte and the next one. It is named after the
+ * longest event starting at its first byte, equal lengths going to the lower id.
+ * Zero-length events cover no byte. */
 static size_t oracle(const mm_match_t *in, size_t n, mm_match_t *out) {
-    mm_match_t ev[MAX_EV];
-    memcpy(ev, in, n * sizeof(mm_match_t));
-    qsort(ev, n, sizeof(mm_match_t), ev_cmp_resolve);
-    size_t nk = 0;
-    for (size_t i = 0; i < n; i++) {
-        if (ev[i].length == 0) continue;
-        size_t s = ev[i].start, e = s + ev[i].length;
-        int overlaps = 0;
-        for (size_t j = 0; j < nk; j++)
-            if (s < out[j].start + out[j].length && out[j].start < e) { overlaps = 1; break; }
-        if (!overlaps) out[nk++] = ev[i];
-    }
-    /* Kept spans never overlap and are non-empty, so their starts are distinct:
-     * an insertion sort by start fully determines the order. */
-    for (size_t i = 1; i < nk; i++)
-        for (size_t j = i; j > 0 && out[j].start < out[j-1].start; j--) {
-            mm_match_t t = out[j]; out[j] = out[j-1]; out[j-1] = t;
+    int covered[MAX_POS + 1] = {0}, joined[MAX_POS + 1] = {0};
+    for (size_t i = 0; i < n; i++)
+        for (size_t b = in[i].start; b < in[i].start + in[i].length; b++) {
+            covered[b] = 1;
+            if (b + 1 < in[i].start + in[i].length) joined[b] = 1;
         }
+    size_t nk = 0;
+    for (size_t b = 0; b < MAX_POS; b++) {
+        if (!covered[b]) continue;
+        size_t first = b;
+        while (joined[b]) b++;
+        const mm_match_t *best = NULL;
+        for (size_t i = 0; i < n; i++) {
+            if (in[i].start != first || in[i].length == 0) continue;
+            if (!best || in[i].length > best->length ||
+                (in[i].length == best->length && in[i].pattern_id < best->pattern_id))
+                best = &in[i];
+        }
+        out[nk++] = (mm_match_t){best->pattern_id, first, b + 1 - first};
+    }
     return nk;
 }
 
@@ -110,8 +114,11 @@ int main(void) {
     static const struct { const char *what; size_t n; mm_match_t ev[6]; } cases[] = {
         {"longest at a start wins",         2, {{5, 10, 4}, {9, 10, 8}}},
         {"equal length: lower id wins",     3, {{7, 0, 9}, {3, 0, 9}, {5, 0, 9}}},
-        {"earlier start claims the region", 2, {{1, 4, 40}, {0, 0, 40}}},
-        {"nested shorter span dropped",     2, {{2, 0, 16}, {1, 3, 11}}},
+        {"later overlap extends the span",  2, {{1, 4, 40}, {0, 0, 40}}},
+        {"nested shorter span absorbed",    2, {{2, 0, 16}, {1, 3, 11}}},
+        {"nested, ending at the same byte", 2, {{2, 0, 16}, {1, 3, 13}}},
+        {"chain of overlaps is one span",   4, {{1, 0, 5}, {2, 4, 5}, {3, 8, 5}, {4, 12, 5}}},
+        {"extended past a nested span",     3, {{1, 0, 10}, {2, 2, 3}, {3, 9, 6}}},
         {"abutting spans both kept",        3, {{1, 0, 5}, {2, 5, 5}, {3, 10, 5}}},
         {"overlap only the last kept",      3, {{1, 0, 5}, {2, 6, 5}, {3, 9, 4}}},
         {"input in reverse order",          3, {{3, 20, 2}, {2, 10, 2}, {1, 0, 2}}},
@@ -143,6 +150,6 @@ int main(void) {
         return 1;
     }
     printf("PASS: mm_resolve matches the brute-force oracle "
-           "(12 fixed cases + 200000 random lists)\n");
+           "(%zu fixed cases + 200000 random lists)\n", sizeof cases / sizeof cases[0]);
     return 0;
 }
