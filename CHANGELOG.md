@@ -60,7 +60,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   has neither fixed text at the start nor `boundary: true` is tried from every
   character of a secret. `[a-z0-9]+@corp\.com` takes about 150 ms on 60 KB of
   500-character URLs with passwords, before 2 ms; with `boundary: true` it takes
-  7 ms. See "Keeping patterns fast" in the README.
+  7 ms. If the repeat also accepts punctuation (`[a-z0-9._%+-]+@corp\.com`) and the
+  passwords contain it, `boundary: true` brings it down to 35 to 90 ms only. See
+  "Keeping patterns fast" in the README.
 - **A custom pattern that can match nothing (`x*`) no longer corrupts memory.** It
   inserted a placeholder at every position and wrote past the end of the output
   buffer, which could crash the process. Empty matches are now ignored.

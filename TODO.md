@@ -52,7 +52,12 @@ with passwords, 0.18.0 behaviour → now:
 | `[a-z0-9]+@corp\.com` | 2 → 146 ms | 2 → 7 ms |
 | `[a-z]+-[0-9]{4}` | 2 → 148 ms | 2 → 7 ms |
 | `[a-z]{1,20}-[0-9]{4}` | 2 → 63 ms | 2 → 5 ms |
+| `[a-z0-9._%+-]+@corp\.com`, passwords with `.` and `-` | 8 → 160 ms | 8 → 35 ms |
+| the same, passwords `a.a.a.` | 3 → 156 ms | 4 → 89 ms |
 | `[^,]+x` | 12 ms → 23 s | not measured |
+
+The boundary helps less in the punctuation rows, because each punctuation mark in a
+secret is a new place to start.
 
 On log lines with an email each, `[a-z]{1,20}-[0-9]{4}` is 26% to 35% slower; without
 secrets in the text nothing changes. `MAX_OVERLAP` (`matches.c`) limits the search to
