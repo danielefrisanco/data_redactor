@@ -1,7 +1,7 @@
 id: TASK-009
 title: Merge custom-pattern matches with built-in ones so no token end leaks
 type: fix
-status: review
+status: done
 priority: high
 created: '2026-12-23'
 updated: '2026-12-24'
@@ -146,3 +146,14 @@ notes:
     that begin with a repeat, no fixed start and no boundary: true, on text that is mostly secrets: about
     2 -> 150 ms on 60 KB of 500-character URLs, 7 ms with boundary: true). Documented in 43e238c (README,
     add_pattern docs, CHANGELOG) and kept open in TODO.md as an area to improve. 554 examples, 0 failures.'
+- at: 2026-12-24 15:06
+  text: 'REVIEW: PASS — fourth review, on 8e3fb8f: no leak in about 270,000 inputs compared with main,
+    132,000 of them around the 256-character limit; all criteria met. Its one non-blocking finding (boundary:
+    true helps less when the repeat accepts punctuation) was measured and documented afterwards, docs
+    only. Its remark about bytes shown at the 64 KB cut is the known limit in TODO.md: 3 of 160 inputs,
+    built-in URL matches over 1,200 characters, same on main.'
+- at: 2026-12-24 15:06
+  text: 'done — criteria verified by the fourth review and by the main session: joined tokens 0 of 300
+    lengths visible (main 235-236), 554 specs, resolver check, allocation gate and ASan fuzz pass; speed
+    with 0, 1 and 10 patterns measured. With boundary: true a token glued to other letters is still not
+    matched, as on main. Not checked: musl build, GitHub wiki.'
