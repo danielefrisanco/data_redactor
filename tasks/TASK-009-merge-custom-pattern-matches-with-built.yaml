@@ -4,7 +4,7 @@ type: fix
 status: review
 priority: high
 created: '2026-12-23'
-updated: '2026-12-23'
+updated: '2026-12-24'
 branch: fix/009-merge-custom-pattern-matches-with-built
 depends_on:
 - TASK-008
@@ -141,3 +141,8 @@ notes:
     because [^,]+x is just as slow on main with ordinary words. Ask this first on resume, before the fourth
     review. Keep baseline_main/ until that review passes. The third review''s full verdict was summarised
     to the user, not shown word for word.'
+- at: 2026-12-24 14:40
+  text: 'Decision (user, 2026-12-24): the remaining slow case is accepted for 0.18.1 (custom patterns
+    that begin with a repeat, no fixed start and no boundary: true, on text that is mostly secrets: about
+    2 -> 150 ms on 60 KB of 500-character URLs, 7 ms with boundary: true). Documented in 43e238c (README,
+    add_pattern docs, CHANGELOG) and kept open in TODO.md as an area to improve. 554 examples, 0 failures.'
