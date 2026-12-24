@@ -214,7 +214,8 @@ serve both neighbours" below).
   of matches just short enough to be searched whole: 60 KB of 500-character URLs
   take `[a-z]+x` 171 ms, before 2 ms, and `[^,]+x`, which also runs on through the
   spaces, 23 s, before 12 ms. That is no new worst case for `[^,]+x`: it took and
-  takes 21 s on 60 KB of ordinary words.
+  takes 21 s on 60 KB of ordinary words. The user accepted this for 0.18.1; the
+  README says how to avoid it, and making it faster is open in TODO.md.
 
   Naming: the user chose the built-ins' rule (longest match at the start, ties to
   the lower id, so to the built-in). It needs every single match, not merged

@@ -300,6 +300,10 @@ module DataRedactor
   # If a pattern with the same +name+ is already registered, it is replaced
   # (the old compiled +regex_t+ is freed).
   #
+  # For speed, start the pattern with fixed text (<tt>EMP-[0-9]{6}</tt>) or pass
+  # <tt>boundary: true</tt>. A pattern with neither that begins with a repeat
+  # (<tt>[a-z0-9]+</tt>) is slow on text that is mostly secrets.
+  #
   # @param name [String] unique identifier for this pattern. Used by {remove_pattern}.
   # @param regex [String, Regexp] POSIX ERE source. A Regexp is accepted
   #   for convenience but only its +.source+ is used; flags are ignored.

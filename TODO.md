@@ -40,6 +40,32 @@ restart per start byte). Then reconsider whether `CHUNK_SIZE` is still needed.
 Spec idea: a timing-ratio guard like the linear-`mm_resolve` one in
 `chunking_spec.rb` (a 32 KB run vs a 16 KB run, ratio < 3).
 
+### Loose custom patterns are slow on text that is mostly secrets (perf)
+Accepted for 0.18.1 (user, 2026-12-24) as the cost of closing the custom-token leak
+(TASK-009, see DONE.md). Custom patterns now read the original text, so one that
+begins with a repeat and has neither fixed text at the start nor `boundary: true` is
+tried from every character of every secret. `redact` on 60 KB of 500-character URLs
+with passwords, 0.18.0 behaviour → now:
+
+| Pattern | Without `boundary: true` | With it |
+|---|---|---|
+| `[a-z0-9]+@corp\.com` | 2 → 146 ms | 2 → 7 ms |
+| `[a-z]+-[0-9]{4}` | 2 → 148 ms | 2 → 7 ms |
+| `[a-z]{1,20}-[0-9]{4}` | 2 → 63 ms | 2 → 5 ms |
+| `[^,]+x` | 12 ms → 23 s | not measured |
+
+On log lines with an email each, `[a-z]{1,20}-[0-9]{4}` is 26% to 35% slower; without
+secrets in the text nothing changes. `MAX_OVERLAP` (`matches.c`) limits the search to
+256 characters at each end of a match, so only matches under 512 are read whole.
+Ideas, none tried:
+- **Move customs onto the v19 engine** once its scan is linear (TASK-006). This also
+  fixes `[^,]+x`, which takes 21 s on 60 KB of ordinary words with or without
+  TASK-009. Blocked on multibyte character classes, see "Widen the GVL-free region"
+  below.
+- **Lower `MAX_OVERLAP`.** A one-line change, but a custom token with more than that
+  many characters inside a match can show its other end.
+- **Warn in `add_pattern`** about a pattern of this kind.
+
 ### C audit — hardening & cleanup (findings 4–12)
 Details and line references are in the audit doc. None of these change output on
 healthy input.

@@ -53,11 +53,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `scan` 7% faster; with ten, `redact` takes 42% less time and `scan` 56% less
   on a 256 KB log. One that starts with anything else can make `redact` slower,
   because it now reads the original text and not the shorter redacted one: by 8%
-  with `[0-9]{6}` and `boundary: true`, by 11% with a `name_pattern`. `scan` is
-  about 10% faster with those. A pattern without `boundary: true` that can run on
-  through many characters (`[a-z]+x`) costs more on text that is mostly secrets:
-  60 KB of 500-character URLs took 171 ms, before 2 ms. Nothing changes without
-  custom patterns.
+  with `[0-9]{6}` and `boundary: true`, by 11% with a `name_pattern`, by up to 35%
+  with `[a-z]{1,20}-[0-9]{4}` when every line has an email. `scan` is about 10%
+  faster with the first two. Nothing changes without custom patterns.
+  **Slower on text that is mostly secrets:** a pattern that begins with a repeat and
+  has neither fixed text at the start nor `boundary: true` is tried from every
+  character of a secret. `[a-z0-9]+@corp\.com` takes about 150 ms on 60 KB of
+  500-character URLs with passwords, before 2 ms; with `boundary: true` it takes
+  7 ms. See "Keeping patterns fast" in the README.
 - **A custom pattern that can match nothing (`x*`) no longer corrupts memory.** It
   inserted a placeholder at every position and wrote past the end of the output
   buffer, which could crash the process. Empty matches are now ignored.
