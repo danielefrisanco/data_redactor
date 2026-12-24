@@ -1,0 +1,19 @@
+id: TASK-010
+title: Improve the performance tests and re-check speed against pure Ruby
+type: perf
+status: todo
+priority: medium
+created: '2026-12-24'
+updated: '2026-12-24'
+branch: null
+depends_on: []
+context: 'User, 2026-12-24, for later: improve the performance tests, and check again how fast we are
+  compared with pure Ruby. Starting points, from reading the files, nothing measured: the README speed
+  tables are from 0.10.0 and say 1.6 to 2.3 times faster than a pure-Ruby gsub loop; benchmark/vs_pure_ruby.rb,
+  ci_throughput_gate.rb and throughput_trend.rb only use normal log and JSON text without custom patterns,
+  so they would not notice a slowdown on long runs, on text full of matches, or with add_pattern (TASK-006
+  and the TODO.md entry on loose custom patterns); the script and its README still say 88 patterns, there
+  are 89.'
+acceptance_criteria: []
+plan: []
+notes: []
