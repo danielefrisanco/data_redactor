@@ -165,15 +165,80 @@ serve both neighbours" below).
 
   Not covered: custom patterns, which run after the built-ins on the rewritten
   text and never reach `mm_resolve`. A custom token joined by `/` or `+` to a run
-  of 1 to 300 characters was partly visible at 49 of 300 lengths before and is at
-  237 now (joined directly: 49 and 236). TASK-009 has to fix this before 0.18.1
-  is released.
+  of 1 to 300 characters was partly visible at 49 of 300 lengths before and at 237
+  with this change (joined directly: 49 and 236). Fixed in the same release, next
+  entry.
 
   Speed, old and new builds alternated: no slowdown on 1 MB of log lines,
   dense emails, 9-digit IDs or one base64 run. Lines of nothing but
   `sessionid=<32 hex>` are 23% slower (119 → 146 ms/MB), because a failed run is
   retried from each byte (TASK-006); that is still cheaper than 39-char runs,
   whose cost didn't change.
+- **Custom matches merge with built-in ones (0.18.1, `fix/009-merge-custom-pattern-matches-with-built`; also C audit findings on the double `regexec` loop in `scan` and the output over-allocation).**
+  Custom patterns ran on the text the built-ins had already rewritten, so a
+  built-in match that took part of a custom token left the rest unmatched and
+  visible. They are now matched on the original text (`matches.c`) and their
+  events go through the same `mm_resolve`, with ids after the built-ins'. `redact`
+  and `scan` share one match set and one rewrite. This also corrected `scan`,
+  which mapped offsets back through the built-in rewrite only and so was wrong
+  after an earlier custom match.
+
+  Matching on the original text alone loses tokens the old order found, in two
+  ways. A match reaching out of a built-in one can use up the start of the next:
+  `[0-9]+ [0-9]{4}` on `10.0.0.1 4111 2222` takes `1 4111` and leaves `2222`. And a
+  pattern that checks what is next to it is put off by a character that is about
+  to be redacted: `emp1234` in `AKIAIOSFODNN7EXAMPLEemp1234` with
+  `boundary: true`, or `#1234` in `a@b.co#1234`. So where either can happen, what is
+  left between the matches is searched again with brackets next to it, as a
+  placeholder would put there, pattern by pattern in registration order. A first
+  version did this only next to a match ending inside a word; the review found
+  the other cases.
+
+  Which stretches need it is decided from the matches and from the pattern's
+  source (`pattern_source.c`): which neighbours can block it, and which characters
+  a token can start and end with. The search also skips ahead with `strstr` to the
+  fixed text a pattern starts with, if it has any.
+
+  Dead end: skipping ahead with a second regex, the pattern without its boundary
+  check, was faster still on normal text but quadratic on a long run of letters or
+  digits. `[a-z]+x` with `boundary: true` took 2 s and not 11 ms on 16,000 `a`s,
+  because without the boundary a match can start at every one of them. The second
+  review caught it; the specs now compare the two times.
+
+  The third review found the same for patterns without a boundary, when a built-in
+  match covers the run: `[a-z]+x` on a URL with a 60,000-character password took
+  19 s, before 2 ms, because the old code only saw the placeholder. So no more than
+  `MAX_OVERLAP` (256) characters are searched at each end of what is already
+  redacted (the user's idea: no token is that long). A token with more than that
+  inside a match can still show its other end, as before. What is left is text full
+  of matches just short enough to be searched whole: 60 KB of 500-character URLs
+  take `[a-z]+x` 171 ms, before 2 ms, and `[^,]+x`, which also runs on through the
+  spaces, 23 s, before 12 ms. That is no new worst case for `[^,]+x`: it took and
+  takes 21 s on 60 KB of ordinary words. The user accepted this for 0.18.1; the
+  README says how to avoid it, and making it faster is open in TODO.md.
+
+  Naming: the user chose the built-ins' rule (longest match at the start, ties to
+  the lower id, so to the built-in). It needs every single match, not merged
+  spans, which is why the events are resolved once at the end.
+
+  Runs of 1 to 300 characters before a custom token: 0 partly visible, for every
+  joiner. Compared byte by byte with the previous version on 840,000 random joins of
+  tokens and separators, 640,000 of them with random patterns: nothing it hid is
+  visible now, except in inputs where a custom pattern had matched the letters of
+  a placeholder itself (52 of the 200,000 with ordinary patterns, 0.6% with random
+  ones; those inputs were not looked into further). The same with `MAX_OVERLAP` set
+  to 3, so that these short inputs reach it. A smaller version of that comparison is
+  in the specs. An old heap overflow went away with the code it was in: a pattern
+  that can match nothing (`x*`) wrote past the output buffer.
+
+  Cost in instructions per call on 60 KB of log lines, before → after: no custom
+  patterns, unchanged; one starting with fixed text, `redact` -1% and `scan` -8%;
+  `[0-9]{6}` with `boundary: true`, +8% and -12%; a `name_pattern`, +11% and -10%;
+  one with a hand-written boundary that doesn't occur, -14% and -22%. Most of the
+  `redact` cost is glibc reading the original text, 25% longer here than the
+  redacted one: about 80% of it for `[0-9]{6}`, where the second search is 0.1% of
+  the total. That can't be saved, since the text `redact` used to skip is where
+  the leak was.
 - **Ship hygiene.** 256-example rspec suite green against the new engine;
   `extconf.rb` builds with no new dependency on glibc + musl/Alpine; end-to-end
   bench: 1 MB log **0.87 → 7.27 i/s** (~8.4× throughput; from 4× slower than pure
@@ -204,7 +269,7 @@ rewrite needed.
    boundary that a `[REDACTED]`-created boundary would have provided. ~2% of
    adjacency-heavy synthetic inputs; irrelevant in real text.
 3. **Custom patterns bypass the selective merges** — customs always go through glibc
-   `replace_all_matches`, even a pure-digit/IBAN-prefix regex.
+   `regexec` (`find_custom_matches`), even a pure-digit/IBAN-prefix regex.
 4. **Overlap policy is longest-match-wins** (0.15.0); since 0.18.1 partly
    overlapping matches merge instead of the later one being dropped.
 

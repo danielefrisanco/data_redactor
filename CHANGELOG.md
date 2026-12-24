@@ -29,18 +29,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only because the pieces and the `=` together reached 40 characters. A piece that
   reaches 40 with its own `=` or `==` padding still redacts. Keys the gem
   recognises (`password=`, `token=`, …) still redact values from 6 characters.
-- **Overlapping built-in matches no longer leave part of a secret visible.** When
-  two built-in patterns matched overlapping text, the one starting later was dropped, and any
+- **Overlapping matches no longer leave part of a secret visible.** When two
+  patterns matched overlapping text, the one starting later was dropped, and any
   of it past the end of the first stayed in the clear: a long path segment
   followed by `/john.doe@example.com` could leave the end of the address. The two
   now merge into one redaction covering both. `scan` reports it as one match,
   named after the longest match at its start, with `:value` covering the whole
-  merged text. **Custom patterns are not covered yet:** they run after the
-  built-ins, on text that is already redacted, so a custom token partly taken by a
-  built-in match keeps the rest visible. With the longer AWS match above this
-  happens more often than in 0.18.0 when a custom token follows a long run directly
-  or after `/` or `+`, and the run and the token's first characters together reach
-  40.
+  merged text.
+- **Custom patterns now merge with built-in ones too.** They used to run on text
+  the built-ins had already redacted, so when a built-in match took part of a
+  custom token, the rest of the token stayed visible: with `EXAMPLE-suffix-[0-9]+`
+  registered, `AKIAIOSFODNN7EXAMPLE-suffix-12345` gave `[REDACTED]-suffix-12345`.
+  They are now matched on the original text, and again on what other matches leave
+  over, so a token hidden before is still hidden. This also changes `scan`: a built-in
+  match inside a custom one is no longer listed separately, `:value` is always the
+  original text (it could contain `[REDACTED]`), and `:start` is right after an
+  earlier custom match too. When both match exactly the same text, the built-in
+  still names it. A custom pattern no longer matches inside a placeholder. In a
+  match longer than 512 characters, a custom token is looked for only in the first
+  and last 256.
+  Speed on log lines: a pattern that starts with fixed text (`EMP-[0-9]{6}`) is now
+  looked for by that text first. With one of those, `redact` is as fast as before
+  and `scan` 7% faster; with ten, `redact` takes 42% less time and `scan` 56% less
+  on a 256 KB log. One that starts with anything else can make `redact` slower,
+  because it now reads the original text and not the shorter redacted one: by 8%
+  with `[0-9]{6}` and `boundary: true`, by 11% with a `name_pattern`, by up to 35%
+  with `[a-z]{1,20}-[0-9]{4}` when every line has an email. `scan` is about 10%
+  faster with the first two. Nothing changes without custom patterns.
+  **Slower on text that is mostly secrets:** a pattern that begins with a repeat and
+  has neither fixed text at the start nor `boundary: true` is tried from every
+  character of a secret. `[a-z0-9]+@corp\.com` takes about 150 ms on 60 KB of
+  500-character URLs with passwords, before 2 ms; with `boundary: true` it takes
+  7 ms. If the repeat also accepts punctuation (`[a-z0-9._%+-]+@corp\.com`) and the
+  passwords contain it, `boundary: true` brings it down to 35 to 90 ms only. See
+  "Keeping patterns fast" in the README.
+- **A custom pattern that can match nothing (`x*`) no longer corrupts memory.** It
+  inserted a placeholder at every position and wrote past the end of the output
+  buffer, which could crash the process. Empty matches are now ignored.
 - **Inputs over 64 KB no longer leak a secret cut by a chunk boundary.** `redact`
   and `scan` split large inputs into 64 KB chunks and scanned each on its own, so
   a token straddling a cut came out in the clear at every cut. A long single line

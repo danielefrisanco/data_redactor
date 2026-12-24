@@ -8,8 +8,10 @@ typedef struct {
     char    *name;
     char    *source;   /* original POSIX ERE string, for introspection */
     regex_t  compiled;
+    char    *prefix;   /* see dup_prefix */
     int      tag;      /* TAG_* bit */
     int      boundary; /* 1 if compiled with boundary wrapper */
+    unsigned char bytes[256]; /* see classify_bytes */
 } custom_pattern_t;
 
 extern custom_pattern_t *custom_patterns;

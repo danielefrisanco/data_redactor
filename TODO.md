@@ -9,17 +9,6 @@ section at the bottom (kept here, not in DONE.md — it's reference, not a task)
 
 ## Engine & correctness
 
-### 🔴 BUG, blocks 0.18.1 — a built-in match can leave part of a custom token visible (TASK-009)
-Found 2026-12-23 in the TASK-008 review. Custom patterns run after the built-ins,
-on the text they already redacted, and never reach `mm_resolve`. When a built-in
-match takes part of a custom token, the custom pattern no longer matches and the
-rest stays visible: with `MYTOKEN-[g-z]{12}` registered,
-`/<45 letters>/MYTOKEN-ghijklmnopqr` → `[REDACTED]-ghijklmnopqr`. Older than
-TASK-008, but its `{40,255}` run makes it far more common: joined by `/` or `+` to
-a run of 1 to 300 characters, 237 of 300 lengths leak, against 49 before.
-Fix: match custom patterns on the original text and merge their matches with the
-built-in ones, in both `redact` and `scan`. Not tried or timed yet.
-
 ### Engine is quadratic on a long alphanumeric run (perf)
 Found 2026-12-13 while scoping TASK-001. A single `_redact` call on one run of
 letters/digits with no separator costs time quadratic in the run length:
@@ -51,21 +40,47 @@ restart per start byte). Then reconsider whether `CHUNK_SIZE` is still needed.
 Spec idea: a timing-ratio guard like the linear-`mm_resolve` one in
 `chunking_spec.rb` (a 32 KB run vs a 16 KB run, ratio < 3).
 
+### Loose custom patterns are slow on text that is mostly secrets (perf)
+Accepted for 0.18.1 (user, 2026-12-24) as the cost of closing the custom-token leak
+(TASK-009, see DONE.md). Custom patterns now read the original text, so one that
+begins with a repeat and has neither fixed text at the start nor `boundary: true` is
+tried from every character of every secret. `redact` on 60 KB of 500-character URLs
+with passwords, 0.18.0 behaviour → now:
+
+| Pattern | Without `boundary: true` | With it |
+|---|---|---|
+| `[a-z0-9]+@corp\.com` | 2 → 146 ms | 2 → 7 ms |
+| `[a-z]+-[0-9]{4}` | 2 → 148 ms | 2 → 7 ms |
+| `[a-z]{1,20}-[0-9]{4}` | 2 → 63 ms | 2 → 5 ms |
+| `[a-z0-9._%+-]+@corp\.com`, passwords with `.` and `-` | 8 → 160 ms | 8 → 35 ms |
+| the same, passwords `a.a.a.` | 3 → 156 ms | 4 → 89 ms |
+| `[^,]+x` | 12 ms → 23 s | not measured |
+
+The boundary helps less in the punctuation rows, because each punctuation mark in a
+secret is a new place to start.
+
+On log lines with an email each, `[a-z]{1,20}-[0-9]{4}` is 26% to 35% slower; without
+secrets in the text nothing changes. `MAX_OVERLAP` (`matches.c`) limits the search to
+256 characters at each end of a match, so only matches under 512 are read whole.
+Ideas, none tried:
+- **Move customs onto the v19 engine** once its scan is linear (TASK-006). This also
+  fixes `[^,]+x`, which takes 21 s on 60 KB of ordinary words with or without
+  TASK-009. Blocked on multibyte character classes, see "Widen the GVL-free region"
+  below.
+- **Lower `MAX_OVERLAP`.** A one-line change, but a custom token with more than that
+  many characters inside a match can show its other end.
+- **Warn in `add_pattern`** about a pattern of this kind.
+
 ### C audit — hardening & cleanup (findings 4–12)
 Details and line references are in the audit doc. None of these change output on
 healthy input.
 - **`exit(1)` on malloc failure** in matcher.c's scan-time allocators (`dfa_*`,
   `ensure_scratch`, `thread_state`, `mm_resolve`). This kills the Puma/Sidekiq
-  worker. Propagate NULL instead: `redact_builtins` already turns NULL into
+  worker. Propagate NULL instead: `find_matches` already turns a failure into
   `NoMemoryError`.
 - **Locale-dependent `isalnum`** in the boundary-strip and digit-group code.
   Under an ISO-8859-1 locale a UTF-8 lead byte counts as alnum, which can split a
   multibyte char. Use an ASCII-only helper that matches the `[^0-9A-Za-z]` wrapper.
-- **`scan` runs each custom pattern's `regexec` loop twice** (once to collect
-  matches, once in `replace_all_matches`). Fuse the two loops in
-  `scan_customs_locked`; the result must stay free of Ruby API calls, since it runs
-  under the custom-pattern mutex. `working_to_orig` can then walk `ev[]`
-  incrementally instead of O(n) per match.
 - **`compute_first_set` fixed 2048-entry stack**: it pushes before the `seen`
   check, so the bound is `2n+1`, and `jwt` is 1518 insts. It's safe today only
   because `jwt` starts with a literal. Check `seen` at push time, or heap-size the
@@ -73,9 +88,6 @@ healthy input.
 - **Unbounded lazy-DFA cache**: measured at <1 MB/thread under adversarial input,
   so it's benign for the built-ins. Add an RE2-style flush cap if customs ever
   move onto v19.
-- **Output over-allocation**: `in_len * (ph_max + 1)` means 2 MB per 64 KB chunk
-  in `:length` mode. The exact size is known after `mm_resolve`. Also, the
-  `builtin_enable_bits` malloc can live on the stack.
 - **Dead code**: the 89 glibc `regcomp`s into `compiled_patterns[]` at `Init`
   (never read), and `mm_add`/`mm_remove`/`mm_clear_custom`/`mm_pattern_count` plus
   the `g_pattern_gen` invalidation (never called). `matcher.h` also still says the

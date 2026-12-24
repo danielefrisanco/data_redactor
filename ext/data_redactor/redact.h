@@ -3,7 +3,7 @@
 
 #include <ruby.h>
 #include <regex.h>
-#include "placeholder.h"
+#include "matches.h"
 
 /*
  * Build a boundary-wrapped version of a pattern:
@@ -12,43 +12,44 @@
  */
 char *wrap_boundary(const char *core);
 
+/* A custom pattern's tag and name as they were when it matched. The registry
+ * entry itself may be gone once the custom-pattern mutex is released. */
+typedef struct {
+    int   tag;
+    char *name;   /* NULL when the pattern had no match */
+} custom_label_t;
+
 /*
- * A window's commit point carried through one rewrite. On entry `in` is a byte
- * offset in the rewrite's input; on return `out` is the matching offset in its
- * output. A replaced span that starts before `in` and ends after it belongs to
- * the window, so `in` moves forward to the span's end.
+ * Every match of one input, built-in and custom, resolved into ascending
+ * non-overlapping spans in the input's own offsets. A span with pattern_id >=
+ * NUM_PATTERNS is named after custom pattern customs[pattern_id - NUM_PATTERNS].
  */
 typedef struct {
-    size_t in;
-    size_t out;
-} cut_t;
+    match_list_t    spans;
+    custom_label_t *customs;
+    int             n_customs;
+} match_set_t;
 
 /*
- * Replace all occurrences of a compiled pattern in `input` (in_len bytes, may
- * contain NULs) with the placeholder, carrying `cut` through the rewrite.
- * Returns a newly malloc'd NUL-terminated buffer (caller must free) and writes
- * its length to *out_len_p, or returns NULL on allocation failure.
+ * Find and resolve every match of the patterns enabled in `rb_enable_bits`.
+ * With `may_release_gvl`, the built-in scan of a large input runs without the
+ * GVL. Raises NoMemoryError; otherwise the caller must free_match_set, through
+ * rb_ensure if it makes Ruby calls first.
  */
-char *replace_all_matches(regex_t *pattern, const char *input, size_t in_len,
-                          int use_boundary, const placeholder_t *ph,
-                          cut_t *cut, size_t *out_len_p);
+match_set_t find_matches(VALUE rb_text, VALUE rb_enable_bits, int may_release_gvl);
+VALUE free_match_set(VALUE set_p);   /* a match_set_t *; always returns nil */
+
+int         match_tag(const match_set_t *set, const mm_match_t *span);
+const char *match_name(const match_set_t *set, const mm_match_t *span);
 
 /*
- * After a custom-pattern pass over a window: keep `result` up to `keep` bytes
- * and re-append the window's original bytes from `used` on, so the next pass
- * sees the same right context. Frees `result`; returns the new buffer, or NULL
- * on allocation failure.
+ * Build the redacted copy of `rb_text`, replacing only the spans that start
+ * before byte `limit`. The result stops at the commit point: `limit`, or the end
+ * of the last replaced span if that is further on. Writes the input bytes it
+ * covers to *used_p. Raises NoMemoryError.
  */
-char *restore_window_tail(char *result, size_t keep, const char *input,
-                          size_t in_len, size_t used, size_t *work_len_p);
-
-/*
- * Copy the enable_bits Array into a C int[] before the custom-pattern mutex is
- * taken. enable_bits_count gives the entry count, max(len, NUM_PATTERNS);
- * allocate that many ints with ALLOCV_N and pass them to copy_enable_bits.
- */
-long enable_bits_count(VALUE rb_enable_bits);
-void copy_enable_bits(VALUE rb_enable_bits, int *bits, long n);
+VALUE build_redacted(VALUE rb_text, const match_set_t *set, size_t limit,
+                     int ph_mode, const char *ph_str, size_t *used_p);
 
 /*
  * DataRedactor._redact(text, ph_mode, ph_str, enable_bits) -> String

@@ -1,11 +1,12 @@
 #include "custom_patterns.h"
+#include "pattern_source.h"
 #include "redact.h" /* wrap_boundary */
 #include <string.h>
 #include <stdlib.h>
 #include <pthread.h>
 
 /* Custom patterns deliberately do NOT use the v19 engine: they keep the glibc
- * regexec path (replace_all_matches), because user regex can contain multibyte
+ * regexec path (find_custom_matches), because user regex can contain multibyte
  * UTF-8 inside character classes (e.g. name_pattern's [oOòóô…]) that the
  * byte-level v19 engine cannot match the way glibc's locale-aware matcher does.
  * See TODO.md §1d Gap 2 for the hybrid-split rationale. */
@@ -39,6 +40,7 @@ static void free_custom_at(int idx) {
     free(custom_patterns[idx].name);
     free(custom_patterns[idx].source);
     regfree(&custom_patterns[idx].compiled);
+    free(custom_patterns[idx].prefix);
 }
 
 VALUE rb_add_pattern(VALUE self, VALUE rb_name, VALUE rb_source,
@@ -74,13 +76,17 @@ VALUE rb_add_pattern(VALUE self, VALUE rb_name, VALUE rb_source,
         rb_raise(eClass, "%s", errbuf);
     }
 
+    char *prefix = dup_prefix(source);
+    unsigned char bytes[256];
+    classify_bytes(source, boundary, bytes);
+
     /* regcomp succeeded above (no array access yet); now mutate the shared array
      * under the lock. Keep the critical section rb_raise-free: on failure, record
      * it, unlock, then raise outside the lock so the mutex can't leak via longjmp. */
     custom_patterns_lock();
 
     const char *err = NULL;
-    int stored = 0; /* 1 once `compiled` is owned by a slot (don't regfree it) */
+    int stored = 0; /* 1 once `compiled` and `prefix` are owned by a slot (don't free them) */
     int idx = find_custom_by_name(name);
     if (idx >= 0) {
         free_custom_at(idx);
@@ -104,6 +110,8 @@ VALUE rb_add_pattern(VALUE self, VALUE rb_name, VALUE rb_source,
     custom_patterns[idx].compiled = compiled;
     custom_patterns[idx].tag      = tag_bit;
     custom_patterns[idx].boundary = boundary;
+    custom_patterns[idx].prefix   = prefix;
+    memcpy(custom_patterns[idx].bytes, bytes, sizeof(bytes));
     stored = 1;
 
     if (!custom_patterns[idx].name || !custom_patterns[idx].source) {
@@ -113,7 +121,10 @@ VALUE rb_add_pattern(VALUE self, VALUE rb_name, VALUE rb_source,
 unlock:
     custom_patterns_unlock();
     if (err) {
-        if (!stored) regfree(&compiled);
+        if (!stored) {
+            regfree(&compiled);
+            free(prefix);
+        }
         rb_raise(rb_eNoMemError, "%s", err);
     }
 

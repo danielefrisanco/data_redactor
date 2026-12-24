@@ -1,11 +1,11 @@
 id: TASK-009
 title: Merge custom-pattern matches with built-in ones so no token end leaks
 type: fix
-status: todo
+status: done
 priority: high
 created: '2026-12-23'
-updated: '2026-12-23'
-branch: null
+updated: '2026-12-24'
+branch: fix/009-merge-custom-pattern-matches-with-built
 depends_on:
 - TASK-008
 context: 'Found 2026-12-23 in the TASK-008 review. BLOCKS THE 0.18.1 RELEASE (user decision, 2026-12-23):
@@ -42,4 +42,118 @@ acceptance_criteria:
 - The custom-pattern limit is removed from CHANGELOG.md and README.md, and the TODO.md entry moves to
   DONE.md
 plan: []
-notes: []
+notes:
+- at: 2026-12-23 18:50
+  text: started on fix/009-merge-custom-pattern-matches-with-built
+- at: 2026-12-23 19:06
+  text: 'Decisions (user, 2026-12-23): a merged span is named by the built-ins'' rule (longest match at
+    its start, ties to the built-in); .rspec_status untracked on this branch in its own commit.'
+- at: 2026-12-23 19:06
+  text: 'Custom patterns are matched on the original text (matches.c) and resolved with the built-ins
+    by mm_resolve; what is left beside a match that ends inside a word is searched again, so boundary:
+    true tokens joined to a match stay covered. Commits: benchmark script, then the fix with specs and
+    docs.'
+- at: 2026-12-23 19:06
+  text: 'Speed against main, instructions per call on 60 KB of log lines: 0 custom patterns unchanged
+    (within 0.05%); 1: redact +3.5%, scan -4%; 10: redact +12.5%, scan -24%. CPU time on 256 KB of log
+    lines: 0: redact -4%, scan -2% (noise); 1: +1%, -6%; 10: +9%, -24%.'
+- at: 2026-12-23 19:06
+  text: 'Verified: 499 specs green (28 new; 16 of them fail on main); resolver check, allocation gate
+    and ASan fuzz (now covers the custom pass) pass; valgrind 0 errors; 120,000 random inputs with 7 custom
+    patterns: 18,516 hide more than main, none shows anything main hid.'
+- at: 2026-12-23 19:10
+  text: 'REVIEW: FAIL — a custom match overlapping a built-in one can hide the start of the next custom
+    match, which then stays visible; main hides it. Reproduced: [0-9]+ [0-9]{4} on ''host 10.0.0.1 4111
+    2222 end'' leaves 2222. Also CHANGELOG says 3% where 3.5% was measured.'
+- at: 2026-12-23 19:13
+  text: 'handoff: DONE: custom patterns match on the original text and merge with built-in matches in
+    redact and scan (ext/data_redactor/matches.c, redact.c, scan.c), with 28 new specs, a custom-pattern
+    benchmark and docs. 499 specs, resolver check, allocation gate and ASan fuzz pass. Review: FAIL. The
+    branch is NOT ready to merge: it leaks in a case main hides ([0-9]+ [0-9]{4} on "host 10.0.0.1 4111
+    2222 end" leaves 2222; two more inputs in the next steps). | NEXT (proposed, user has not approved
+    it yet): 1) matches.c: also search the stretches between spans when a custom match overlaps another
+    span; today both any_edge_splits_word in find_custom_matches and the splits_word test in search_joined_stretches
+    skip them. Not built or measured. 2) Specs for that input, for [a-z0-9]+ [0-9]{4} on "mail a@b.co
+    1234 5678 end" and for co [0-9]{2}[.]|[0-9]{2}[.][0-9]{2}[.] on "a@b.co 11.22.", plus a random comparison
+    with main using patterns that can start inside a built-in match (the 120,000-input one missed this).
+    3) CHANGELOG.md "up to 3%" is 3.5% measured; DONE.md "none shows anything that was hidden" is wrong
+    as a general claim. 4) Free the match set before the Ruby calls that can raise in build_redacted (redact.c);
+    match_hash in scan.c has the same small leak. Then measure CPU time again, rerun all checks and the
+    review. | BLOCKERS/QUESTIONS: go-ahead for the four fixes. Left alone on purpose: scan order of :matches
+    over 64 KB (lib/data_redactor.rb, unchanged by this branch).'
+- at: 2026-12-23 20:32
+  text: 'Review findings fixed in d28bb08. Leak: matches.c searches a stretch between matches again when
+    a custom match reaches or touches its end, or the pattern can be blocked by the character next to
+    it (pattern_source.c). Compared byte by byte with a build of main on 600,000 random inputs: nothing
+    main hid is visible, except in inputs where a pattern matched the letters of the placeholder. The
+    new specs fail on the previous commit and on 8 deliberately broken copies. 525 examples, 0 failures;
+    resolver check, allocation gate and ASan fuzz pass. Instructions per 60 KB log call vs main: no customs
+    unchanged; one plain redact +4.5% scan -3%; name_pattern +18%/-4%. CPU time with ten on a 256 KB log:
+    redact -30%, scan -51%. Match set now freed through rb_ensure. Docs corrected. Not checked: musl build,
+    GitHub wiki.'
+- at: 2026-12-23 20:44
+  text: 'REVIEW: FAIL — second review. No leak found. Looking for a boundary pattern''s core first is
+    about 4 times slower than main when the core can start anywhere in a long run of letters or digits,
+    e.g. [a-z]+x with boundary: true on 16,000 a''s; the CHANGELOG sentence on boundary patterns is untrue
+    for that case.'
+- at: 2026-12-23 21:03
+  text: 'Second review''s slowdown fixed in 4985807: strstr for a pattern''s fixed first text replaces
+    the regex without its boundary, so long runs take the same time as on main (11 ms, was 2 s, for [a-z]+x
+    with boundary: true on 16,000 a''s). The second search now depends on the characters a token can start
+    and end with. Compared with main on 840,000 random inputs: no leak, same exception as before. 547
+    examples, 0 failures; resolver check, allocation gate and ASan fuzz pass; the new specs fail on the
+    previous commit and on 11 deliberately broken copies. CPU time with ten customs on a 256 KB log: redact
+    -43%, scan -57%. A length limit was considered and rejected: it would leave secrets inside long runs
+    visible. Not checked: musl build, GitHub wiki.'
+- at: 2026-12-23 21:04
+  text: 'Correction to the previous note: the specs added with 4985807 fail on 9 deliberately broken copies,
+    not 11. A tenth copy passed because the line it broke was not needed, so that line was removed. All
+    19 comparison sets (840,000 inputs) were run again on the final code: no leak. The length limit is
+    a recommendation against, not a decision: the user suggested it and has not decided yet.'
+- at: 2026-12-23 21:18
+  text: 'REVIEW: FAIL — third review: no leak found, but custom patterns without boundary: true or a fixed
+    beginning are far slower than on main when a built-in match covers a long run, because the custom
+    pass now reads the original run ([a-z]+x on a URL with a 60,000-character password: reviewer measured
+    2.6 ms on main, 18.8 s on the branch). The CHANGELOG speed sentence is untrue for that case, and no
+    spec covers it.'
+- at: 2026-12-23 21:29
+  text: 'handoff: - DONE: third review was FAIL (no leak, but a slowdown for patterns without boundary:
+    true or a fixed beginning). Fixed in b4e0fe5: ext/data_redactor/matches.c searches at most 256 characters
+    (MAX_OVERLAP) at each end of what is already redacted, an upper limit as the user suggested. The reviewer''s
+    inputs now take the same time as on main, at most 1 ms more. Same commit: one character left visible
+    when the match before it used it as its boundary. 554 examples, 0 failures; resolver check, allocation
+    gate and ASan fuzz pass; no leak in 840,000 random inputs against main, with the limit at 256 and
+    at 3 (exception: inputs where a pattern matched main''s own placeholder, not looked into further).
+
+    - NEXT: 1) fourth review (harness:reviewer; same limits as before: no rm, nothing outside the project,
+    own files in baseline_main/review4). 2) On PASS finish /harness:complete-task TASK-009. 3) User pushes
+    the branch and opens the PR. 4) User deletes baseline_main/ (untracked; the comparison with main needs
+    it until the review passes).
+
+    - BLOCKERS/QUESTIONS: is the remaining slow case acceptable? Text full of secrets under 512 characters:
+    60 KB of 500-character URLs take 171 ms with [a-z]+x (main 2 ms) and 23 s with [^,]+x (main 12 ms,
+    but main also needs 21 s for that pattern on ordinary words). It is stated in CHANGELOG.md and DONE.md.
+    Dead ends: searching a pattern without its boundary first (quadratic). Not checked: musl build, GitHub
+    wiki.'
+- at: 2026-12-23 21:30
+  text: 'handoff addition: Open question for the user, not answered yet (they had to leave): accept the
+    remaining slow case (text packed with secrets under 512 characters)? Claude recommends accepting it,
+    because [^,]+x is just as slow on main with ordinary words. Ask this first on resume, before the fourth
+    review. Keep baseline_main/ until that review passes. The third review''s full verdict was summarised
+    to the user, not shown word for word.'
+- at: 2026-12-24 14:40
+  text: 'Decision (user, 2026-12-24): the remaining slow case is accepted for 0.18.1 (custom patterns
+    that begin with a repeat, no fixed start and no boundary: true, on text that is mostly secrets: about
+    2 -> 150 ms on 60 KB of 500-character URLs, 7 ms with boundary: true). Documented in 43e238c (README,
+    add_pattern docs, CHANGELOG) and kept open in TODO.md as an area to improve. 554 examples, 0 failures.'
+- at: 2026-12-24 15:06
+  text: 'REVIEW: PASS — fourth review, on 8e3fb8f: no leak in about 270,000 inputs compared with main,
+    132,000 of them around the 256-character limit; all criteria met. Its one non-blocking finding (boundary:
+    true helps less when the repeat accepts punctuation) was measured and documented afterwards, docs
+    only. Its remark about bytes shown at the 64 KB cut is the known limit in TODO.md: 3 of 160 inputs,
+    built-in URL matches over 1,200 characters, same on main.'
+- at: 2026-12-24 15:06
+  text: 'done — criteria verified by the fourth review and by the main session: joined tokens 0 of 300
+    lengths visible (main 235-236), 554 specs, resolver check, allocation gate and ASan fuzz pass; speed
+    with 0, 1 and 10 patterns measured. With boundary: true a token glued to other letters is still not
+    matched, as on main. Not checked: musl build, GitHub wiki.'

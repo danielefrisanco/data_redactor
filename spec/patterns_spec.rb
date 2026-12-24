@@ -692,6 +692,15 @@ RSpec.describe DataRedactor do
       expect(DataRedactor.redact(input)).to eq(input)
     end
 
+    it "redacts an unquoted value from exactly 6 characters up" do
+      expect(DataRedactor.redact("password=abcde")).to eq("password=abcde")
+      expect(DataRedactor.redact("password=abcdef")).to eq("password=[REDACTED]")
+    end
+
+    it "redacts a quoted value of any length" do
+      expect(DataRedactor.redact('password="a"')).to eq('password="[REDACTED]"')
+    end
+
     it "tags key-name-anchored matches as :credentials" do
       result = DataRedactor.redact("PASSWORD=hunter2horse", only: [:credentials])
       expect(result).to eq("PASSWORD=[REDACTED]")
