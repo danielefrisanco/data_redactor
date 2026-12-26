@@ -50,3 +50,17 @@ plan: []
 notes:
 - at: 2026-12-26 17:30
   text: started on perf/006-make-scan-one-linear-on-long-runs-with-a
+- at: 2026-12-26 17:55
+  text: 'Engine, gate and docs committed (662ac27, 84588e8, 4d5ab5a). Design differs from the spike: an
+    attempt still alive after 32 bytes switches to scan_remembering before it ends, and the scan goes
+    back to the common loop once past the run. The spike''s hand-over for the rest of the input, with
+    a check after each attempt, cost 5 to 9% with aligned functions. There is no separate hand-over after
+    a match any more, so the criterion''s ''hand-over after a match resumes one byte too late'' is tested
+    as ''comes back after a match a byte late''; the gate also covers going over late, coming back late
+    after a failed attempt, and ignoring the state.'
+- at: 2026-12-26 17:55
+  text: 'Results 2026-12-26. Speed, pinned to one core on an idle machine: log +2.7% (control -0.1%),
+    JSON +2.2% (control +0.8%). 16 to 32 KB ratios 1.66 to 1.97 for the four patterns on five shapes.
+    Suite 557 examples, 0 failures; alloc, resolve and ASan gates pass; 10,554 recorded inputs and 24,000
+    fuzz inputs give the same events as main. Timing files are compiled with -falign-functions=64, because
+    the link order alone moved identical copies by up to 5%.'

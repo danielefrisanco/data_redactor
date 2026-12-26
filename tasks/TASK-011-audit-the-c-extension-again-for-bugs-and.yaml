@@ -23,4 +23,11 @@ acceptance_criteria:
 - Each problem worth fixing has its own task, including what blocks the standalone C library entry in
   TODO.md
 plan: []
-notes: []
+notes:
+- at: 2026-12-26 17:55
+  text: 'Seen during TASK-006, not fixed. (1) dfa_intern (matcher.c) calls memcpy with a NULL pointer
+    and length 0 for a pattern that can only start at ^, such as ^ID-[0-9]{4}: UBSan reports it. No built-in
+    has that shape, and customs don''t use this engine. (2) From reading only, not verified: the overflow
+    guard on sst->gen allows 2*(len+2) steps per scan, but the NFA path adds one per byte of every attempt,
+    so it may use more than that. (3) A pattern with no upper length that ends in $ stays quadratic, because
+    it runs on the NFA. No built-in has that shape.'
