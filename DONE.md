@@ -94,15 +94,18 @@ serve both neighbours" below).
 
   Normal text got faster, not slower. The loop that tries start after start is now a
   small function of its own, so its variables stay in registers. Inlined in `scan_one`,
-  even the current offset went through memory. As Ruby builds the gem, 1 MB of log lines
-  takes 9% less time and JSON 7% (GCC 11); the engine alone is 13 to 14% faster with GCC 9
-  (released gems) and GCC 11.
+  even the current offset went through memory. It also finds the next possible start with
+  the DFA's first row, one lookup per byte, instead of a bitmap test. 1 MB of log lines
+  against the old engine: 36% less time in the built gem with GCC 11, 34% with GCC 9
+  (released gems) and 25% with GCC 13 (CI). JSON: 31% with GCC 11 and with GCC 9.
 
-  Two earlier versions were slower and were replaced. The second reached a PR with a
+  Three earlier versions were slower and were replaced. The second reached a PR with a
   measured cost of 2 to 3%, but it was measured at `-O2`. Ruby builds with `-O3`, where it
-  was 11 to 13%, and the throughput trend check caught it. `run_scan_diff.sh time` now
-  uses Ruby's flags. It also aligns every function and times a second copy of the old
-  engine as a control, because link order alone moved identical copies by up to 5%.
+  was 11 to 13%, and the throughput trend check caught it. The third was 7 to 15% faster
+  with GCC 9, 11 and 14 but no faster with GCC 13, and the check failed again. So time an
+  engine change with more than one compiler. `run_scan_diff.sh time` now uses Ruby's
+  flags. It also aligns every function and times a second copy of the old engine as a
+  control, because link order alone moved identical copies by up to 5%.
 
   Same events as the old engine on every input the spec suite sends (10,554) and on
   24,000 fuzz inputs built from the patterns' own openings. The `scan-diff-gate` CI job

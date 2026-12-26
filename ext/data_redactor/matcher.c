@@ -989,25 +989,20 @@ size_t next_match(engine_t *eng, scan_state_t *sst, const char *input, size_t le
     const unsigned char *in = (const unsigned char *)input;
     const int   *trans = sst->dfa.trans, *matched = sst->dfa.matched;
     const size_t min_len = eng->min_len;
-    const int    filter  = eng->has_first_filter;
+    const size_t end = last < len ? last : len;
     size_t pos = *at, match_end = NO_MATCH;
     size_t stop = 0;   /* where to look up from reading bytes: len, or a long attempt */
 
     for (; pos < last; pos++) {
-        if (filter && pos < len) {
-            while (pos < len && !cc_test(&eng->first, in[pos])) pos++;
-            if (pos == len) pos = len + 1;   /* no start left */
-            if (pos >= last) break;
-        }
+        /* Most bytes can't start a match: the row of state 0 says which. A pattern
+         * that can match the empty string never gets a DFA (see use_dfa), so there
+         * is nothing to try at len. */
+        while (pos < end && trans[in[pos]] == DFA_DEAD) pos++;
+        if (pos >= end) { pos = last; break; }
+
         int st = 0;
         size_t sp = pos;
         for (;;) {
-            if (matched[st] && sp - pos >= min_len) match_end = sp;
-            if (sp >= stop) {
-                if (sp == len) break;
-                if (sp - pos >= LONG_RUN) { *at = pos; return LONG_ATTEMPT; }
-                stop = len - pos > LONG_RUN ? pos + LONG_RUN : len;
-            }
             int next = trans[st * 256 + in[sp]];
             if (next < 0) {
                 if (next == DFA_DEAD) break;
@@ -1018,6 +1013,12 @@ size_t next_match(engine_t *eng, scan_state_t *sst, const char *input, size_t le
             }
             st = next;
             sp++;
+            if (matched[st] && sp - pos >= min_len) match_end = sp;
+            if (sp >= stop) {
+                if (sp == len) break;
+                if (sp - pos >= LONG_RUN) { *at = pos; return LONG_ATTEMPT; }
+                stop = len - pos > LONG_RUN ? pos + LONG_RUN : len;
+            }
         }
         if (match_end != NO_MATCH) break;
     }

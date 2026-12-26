@@ -18,8 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Custom patterns run on another engine and don't change.
 
 ### Changed
-- **Normal text is faster too:** 1 MB of log lines or JSON takes 7 to 15% less time,
-  depending on the compiler. The matches are the same as before.
+- **Normal text is faster too:** 1 MB of log lines or JSON takes a quarter to a third
+  less time, depending on the compiler. The matches are the same as before.
 
 ## [0.18.1] - 2026-12-24
 
