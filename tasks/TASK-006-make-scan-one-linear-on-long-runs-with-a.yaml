@@ -1,7 +1,7 @@
 id: TASK-006
 title: Make scan_one linear on long runs with a failed-DFA-state memo
 type: perf
-status: in_progress
+status: done
 priority: high
 created: '2026-12-13'
 updated: '2026-12-26'
@@ -64,3 +64,11 @@ notes:
     Suite 557 examples, 0 failures; alloc, resolve and ASan gates pass; 10,554 recorded inputs and 24,000
     fuzz inputs give the same events as main. Timing files are compiled with -falign-functions=64, because
     the link order alone moved identical copies by up to 5%.'
+- at: 2026-12-26 18:07
+  text: 'REVIEW: PASS — no correctness bug found; every criterion checked independently. Two findings
+    that don''t block: DONE.md and TODO.md left out the one-state-per-offset limit (fixed after the review,
+    docs only), and no test notices if the step that forgets the states up to a match is broken, because
+    no input is known where it changes the output.'
+- at: 2026-12-26 18:07
+  text: done — reviewer PASS, 557 examples and all four C gates pass, same events as main on recorded
+    and generated inputs, +2.7% on the log and +2.2% on the JSON with valid controls.

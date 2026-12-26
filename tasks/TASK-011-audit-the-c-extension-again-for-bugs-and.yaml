@@ -31,3 +31,8 @@ notes:
     guard on sst->gen allows 2*(len+2) steps per scan, but the NFA path adds one per byte of every attempt,
     so it may use more than that. (3) A pattern with no upper length that ends in $ stays quadratic, because
     it runs on the NFA. No built-in has that shape.'
+- at: 2026-12-26 18:07
+  text: 'Also from the TASK-006 review: patterns that repeat a group, such as (xx)*y or (abab)*y, stay
+    quadratic because the engine remembers one state per offset (32 KB of x takes 1.2 s). Check the built-ins
+    for that shape again. The step in scan_from that forgets the states up to a match has no test that
+    notices when it is broken; decide whether it can matter, then test it or remove it.'

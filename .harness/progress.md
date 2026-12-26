@@ -51,3 +51,9 @@ Append-only. Newest entry at the bottom. Written by `/harness:handoff` and `/har
 - Accepted by the user: custom patterns that begin with a repeat, with no fixed start and no `boundary: true`, are slower on text packed with long matches (about 2 → 150 ms on 60 KB). Documented in README, `add_pattern` and CHANGELOG, and open in TODO.md as an area to improve.
 - Reviewer PASS on the fourth round. Two docs-only commits: 43e238c before it, 44f227c after it for its one finding. Not checked: musl build, GitHub wiki.
 - This was the task blocking 0.18.1. Branch `fix/009-merge-custom-pattern-matches-with-built`: user to push and open the PR, then delete `baseline_main/` (untracked, comparison files only).
+
+## 2026-12-26 — TASK-006 done: Make scan_one linear on long runs with a failed-DFA-state memo
+- `redact` on 64 KB of one letter: 8 s → 2.5 ms; 1 MB: 43 ms. Same matches as main. Normal text is 2 to 3% slower (limit: 5%). Engine 662ac27, new CI job `scan-diff-gate` 84588e8, TASK-005 prototype removed 4d5ab5a, docs after the review.
+- Reviewer PASS on the first round. Its finding: patterns such as `(xx)*y` stay quadratic. No built-in was found to do that; stated in DONE.md and noted on TASK-011.
+- The branch also carries TASK-011 (second C audit, after TASK-010) and the "Standalone C library" entry in TODO.md, both asked for by the user.
+- User: push `perf/006-make-scan-one-linear-on-long-runs-with-a` and open the PR. After the merge, cancel TASK-007 (agreed with the user 2026-12-26). The new CI job has not run on GitHub yet.
