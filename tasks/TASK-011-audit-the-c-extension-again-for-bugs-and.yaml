@@ -1,0 +1,26 @@
+id: TASK-011
+title: Audit the C extension again for bugs and performance
+type: spike
+status: todo
+priority: medium
+created: '2026-12-26'
+updated: '2026-12-26'
+branch: null
+depends_on:
+- TASK-010
+context: 'User, 2026-12-26: after TASK-010, check the C part again for bugs, performance improvements
+  and so on. The first audit is docs/c_extension_audit_2026-09-18.md. Checked in the code on 2026-12-26,
+  still open from it and without a task: findings 4 (exit on allocation failure), 5 (locale-dependent
+  isalnum), 7 (fixed stack in compute_first_set), 10 (unused code), 11 (input string not locked while
+  the GVL is released) and 12 (backreferences accepted by add_pattern); 8 (no cap on the DFA cache) was
+  not re-checked. TASK-006 and TASK-009 change much of the code the first audit read, so read it fresh.
+  The user wants the C part to become a standalone library later, maybe Rust: see the libdataredactor
+  entry in TODO.md for what is missing.'
+acceptance_criteria:
+- A new audit report in docs/ covers all of ext/data_redactor, for bugs, performance and cleanup, and
+  says for each finding whether it was reproduced or only read in the code
+- Each of the 12 findings in docs/c_extension_audit_2026-09-18.md is marked fixed or still open
+- Each problem worth fixing has its own task, including what blocks the standalone C library entry in
+  TODO.md
+plan: []
+notes: []
