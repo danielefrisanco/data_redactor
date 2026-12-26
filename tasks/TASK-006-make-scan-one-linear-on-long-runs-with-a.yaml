@@ -72,3 +72,11 @@ notes:
 - at: 2026-12-26 18:07
   text: done — reviewer PASS, 557 examples and all four C gates pass, same events as main on recorded
     and generated inputs, +2.7% on the log and +2.2% on the JSON with valid controls.
+- at: 2026-12-26 18:27
+  text: 'CORRECTION after the review and the push: the speeds noted earlier (+2.7% and +2.2%) were measured
+    at -O2. As Ruby builds the gem (-O3) that version was 10.8% slower on the log and 13.2% on the JSON,
+    so it did not meet the 5% criterion. The CI check ''Throughput-trend history'' failed on PR #71 (4.24x
+    to 3.29x) and showed it. Fixed by moving the hot loop into its own function (next_match). Now against
+    main at -O3: log -13.2% (control -0.5%), JSON -13.4% (control -0.6%); built gem with GCC 11: -9.4%
+    and -6.6%; GCC 9.4 of the release image: -13.0% and -14.2%. The suite, all gates, the recorded inputs
+    and the fuzz against main were repeated on the new code and pass.'
