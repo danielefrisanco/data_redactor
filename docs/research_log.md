@@ -2639,3 +2639,6 @@ two: `keyname_anchored_secret` and `aws_s3_presigned_url` are too, when their ow
 repeats. The memo is recommended because it is the smaller change.
 
 Full findings, tables and limits: [`spikes/TASK-005-forward-reverse-scan.md`](spikes/TASK-005-forward-reverse-scan.md).
+
+**Shipped (2026-12-26, TASK-006).** The memo is in `matcher.c`, with one change: the scan goes back
+to the common loop once it is past the run. It costs 2 to 3% on normal text. See DONE.md.
