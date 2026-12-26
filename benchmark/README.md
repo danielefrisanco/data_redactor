@@ -28,6 +28,7 @@ one the `.so` was compiled for and fail with `incompatible library version`.
 | `custom_patterns.rb` | CPU time of `redact` and `scan` with 0, 1 and 10 custom patterns registered. Set `LIB` to another build's `lib` directory to compare two versions. |
 | `matcher_isolated.rb` | Matcher-only cost (just "find all matches", no placeholder substitution): `DataRedactor.scan` vs the pure-Ruby per-pattern scan. Used during combined-matcher development to isolate matcher cost from surrounding pipeline work. |
 | `ci_alloc_gate.c` / `run_alloc_gate.sh` | **Regression gate, not a measurement.** Compiles the matcher engine standalone, interposes `malloc`/`realloc`/`calloc`, and asserts the steady-state hot path allocates **zero** times per scan. Exits non-zero on any allocation (CI hard gate); prints throughput as informational. Run with `benchmark/run_alloc_gate.sh`. Needs only a C compiler — no Ruby. |
+| `ci_scan_diff.c` / `run_scan_diff.sh` | **Correctness gate, and the way to time an engine change.** With no arguments: checks that the engine finds the same matches with and without its fast way over long runs, then breaks it on purpose and checks that this is noticed (CI hard gate). `AGAINST=main benchmark/run_scan_diff.sh time FILE...` times it against another git revision. The `control` it prints is a second copy of the old engine: only trust the result if that is within 2%. Needs only a C compiler. |
 
 ## How the comparison stays honest
 

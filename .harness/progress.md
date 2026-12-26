@@ -51,3 +51,20 @@ Append-only. Newest entry at the bottom. Written by `/harness:handoff` and `/har
 - Accepted by the user: custom patterns that begin with a repeat, with no fixed start and no `boundary: true`, are slower on text packed with long matches (about 2 → 150 ms on 60 KB). Documented in README, `add_pattern` and CHANGELOG, and open in TODO.md as an area to improve.
 - Reviewer PASS on the fourth round. Two docs-only commits: 43e238c before it, 44f227c after it for its one finding. Not checked: musl build, GitHub wiki.
 - This was the task blocking 0.18.1. Branch `fix/009-merge-custom-pattern-matches-with-built`: user to push and open the PR, then delete `baseline_main/` (untracked, comparison files only).
+
+## 2026-12-26 — TASK-006 done: Make scan_one linear on long runs with a failed-DFA-state memo
+- `redact` on 64 KB of one letter: 8 s → 2.5 ms; 1 MB: 43 ms. Same matches as main. Normal text is 2 to 3% slower (limit: 5%). Engine 662ac27, new CI job `scan-diff-gate` 84588e8, TASK-005 prototype removed 4d5ab5a, docs after the review.
+- Reviewer PASS on the first round. Its finding: patterns such as `(xx)*y` stay quadratic. No built-in was found to do that; stated in DONE.md and noted on TASK-011.
+- The branch also carries TASK-011 (second C audit, after TASK-010) and the "Standalone C library" entry in TODO.md, both asked for by the user.
+- User: push `perf/006-make-scan-one-linear-on-long-runs-with-a` and open the PR. After the merge, cancel TASK-007 (agreed with the user 2026-12-26). The new CI job has not run on GitHub yet.
+
+## 2026-12-26 — TASK-006 correction after PR #71 was opened
+- The entry above is wrong about normal text: that version was 11 to 13% slower as Ruby builds the gem (-O3). It had been measured at -O2. The CI check "Throughput-trend history" failed and showed it.
+- Fixed in 3182632: the hot loop is a function of its own (`next_match`). Against main, the built gem now takes 9.4% less time on the log and 6.6% less on the JSON (GCC 11). Matches are unchanged.
+- Second review of the new engine code: PASS, documentation findings only.
+- User: push again, wait for CI on PR #71 to pass, then merge. After the merge, cancel TASK-007.
+
+## 2026-12-26 18:55 — TASK-006 handoff
+- DONE: the throughput check failed a second time on PR #71 (4.24x → 3.64x). With GCC 13, as on CI, the pushed version was no faster than main. 44fbd31 (local, not pushed yet) finds match starts with the DFA's first row: 25% less time on the log with GCC 13, 31 to 37% on log and JSON with GCC 9.4, 11 and 14. All tests and comparisons with main pass on it.
+- NEXT: 1) user pushes 44fbd31 and this handoff. 2) Check CI on PR #71, above all "Throughput-trend history + PR comment". 3) Short review of 44fbd31, which the second review did not cover. 4) Give the user the corrected PR description (the speeds in the one sent before are out of date). 5) User merges, then cancel TASK-007.
+- BLOCKERS/QUESTIONS: it is not explained why CI measured 14% below main when GCC 13 here showed a tie. If the check fails again, propose measuring main and the PR on the same runner (noted on TASK-010); ask the user before changing the check.

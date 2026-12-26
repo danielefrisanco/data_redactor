@@ -4,7 +4,7 @@ type: perf
 status: todo
 priority: medium
 created: '2026-12-24'
-updated: '2026-12-24'
+updated: '2026-12-26'
 branch: null
 depends_on: []
 context: 'User, 2026-12-24, for later: improve the performance tests, and check again how fast we are
@@ -16,4 +16,9 @@ context: 'User, 2026-12-24, for later: improve the performance tests, and check 
   are 89.'
 acceptance_criteria: []
 plan: []
-notes: []
+notes:
+- at: 2026-12-26 18:47
+  text: 'From TASK-006, 2026-12-26: the throughput trend compares a PR with a number stored from an earlier
+    run on another machine. In the PR comments, runs of the same engine differ by up to about 8%, and
+    the limit is 10%. Measuring main and the PR on the same runner would remove that. It did catch a real
+    slowdown on PR #71, so keep the check. It uses only the log, not JSON or long runs.'

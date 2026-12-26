@@ -9,36 +9,21 @@ section at the bottom (kept here, not in DONE.md — it's reference, not a task)
 
 ## Engine & correctness
 
-### Engine is quadratic on a long alphanumeric run (perf)
-Found 2026-12-13 while scoping TASK-001. A single `_redact` call on one run of
-letters/digits with no separator costs time quadratic in the run length:
-64 KB of `x` takes 8.0 s, and 128 KB takes 31.6 s. Typical log/JSON shapes are
-linear (256 KB in about 22 ms). The likely cause is that candidates restart at
-every byte of the run and each one scans forward to the run end.
-`aws_secret_access_key`'s `{40}` and the boundary-wrapped digit patterns are the
-suspects, but this is not profiled yet.
-**Why chunking hides it:** the cost is quadratic *per call*, in the length that
-call sees. `redact` cuts large inputs into 64 KB windows, so each call costs at
-most ~8 s and the total grows linearly: 1 MB of `x` ≈ 16 windows × 8 s ≈ 2 min.
-One whole-input call would be (1 MB / 64 KB)² = 256 × 8 s ≈ 34 min. So the
-windows are a safety cap, not a fix. 8 s per 64 KB is still a DoS vector for
-anything that redacts attacker-controlled input (base64 blobs, minified
-payloads), and an input under 64 KB isn't chunked at all.
-**The windows also leave a leak:** they overlap by 1 KB (0.18.1), but eight
-built-ins and every custom pattern are unbounded. A match longer than the
-overlap with no whitespace can still leak at a cut: a 1742-byte presigned URL
-with an STS token, in minified JSON, leaked at 4 of 28 positions around the
-limit. A 4 KB overlap closed that probe (+6% on 4 MB) but is still not a bound.
-A linear engine lets built-ins drop the windows and closes this for them.
-**So does the 255 cap on pattern 15** (40+ char base64 runs): what is left of a
-longer run after the last full match, up to 39 bytes, stays visible. Dropping the
-cap today would grow the window over the whole run, which is quadratic for
-`email` and `uri_with_password`. Lift it once the engine is linear.
-Fix: profile which patterns dominate, then make the scan linear in the run
-(e.g. a single forward pass per run for fixed-width classes instead of a
-restart per start byte). Then reconsider whether `CHUNK_SIZE` is still needed.
-Spec idea: a timing-ratio guard like the linear-`mm_resolve` one in
-`chunking_spec.rb` (a 32 KB run vs a 16 KB run, ratio < 3).
+### Use the linear engine: larger windows and no 255 cap
+TASK-006 made the scan linear on long runs for every built-in tried (see DONE.md for
+the shapes it does not cover). Two leaks that were accepted because of the old cost
+can now be looked at again:
+- **A match cut by a window can still leak.** Windows overlap by 1 KB, but eight
+  built-ins and every custom pattern are unbounded: a 1742-byte presigned URL with an
+  STS token, in minified JSON, leaked at 4 of 28 positions around the limit. A 4 KB
+  overlap closed that probe (+6% on 4 MB) but is still not a bound. Scanning the whole
+  input at once is. Two things depend on the windows today: the memory of a call (6
+  bytes of events per input byte, and 4 more where the engine remembers a long run),
+  and custom patterns, which share the call and run on `regexec`.
+- **The 255 cap on pattern 15** (40+ char base64 runs): what is left of a longer run
+  after the last full match, up to 39 bytes, stays visible. Without the cap a window
+  grows over the whole run. That used to be quadratic for `email` and
+  `uri_with_password`, and is not any more. Not measured yet.
 
 ### Loose custom patterns are slow on text that is mostly secrets (perf)
 Accepted for 0.18.1 (user, 2026-12-24) as the cost of closing the custom-token leak
@@ -63,9 +48,10 @@ On log lines with an email each, `[a-z]{1,20}-[0-9]{4}` is 26% to 35% slower; wi
 secrets in the text nothing changes. `MAX_OVERLAP` (`matches.c`) limits the search to
 256 characters at each end of a match, so only matches under 512 are read whole.
 Ideas, none tried:
-- **Move customs onto the v19 engine** once its scan is linear (TASK-006). This also
-  fixes `[^,]+x`, which takes 21 s on 60 KB of ordinary words with or without
-  TASK-009. Blocked on multibyte character classes, see "Widen the GVL-free region"
+- **Move customs onto the v19 engine**, linear since TASK-006. This should
+  also fix `[^,]+x` (not measured), which takes 21 s on 60 KB of ordinary words with
+  or without TASK-009. A custom pattern such as `(xx)*y` would still be quadratic there
+  (see DONE.md). Blocked on multibyte character classes, see "Widen the GVL-free region"
   below.
 - **Lower `MAX_OVERLAP`.** A one-line change, but a custom token with more than that
   many characters inside a match can show its other end.
@@ -91,7 +77,8 @@ healthy input.
 - **Dead code**: the 89 glibc `regcomp`s into `compiled_patterns[]` at `Init`
   (never read), and `mm_add`/`mm_remove`/`mm_clear_custom`/`mm_pattern_count` plus
   the `g_pattern_gen` invalidation (never called). `matcher.h` also still says the
-  GVL isn't released.
+  GVL isn't released. Two CI gates use `mm_add` to test shapes no built-in has
+  (`ci_asan_fuzz.c`, `ci_scan_diff.c`), so keep that one.
 - **`rb_text` not locked across the GVL release** (4–64 KB direct path): another
   thread mutating the string can cause a use-after-free. Wrap the call in
   `rb_str_locktmp`/`rb_str_unlocktmp` inside `rb_ensure`.
@@ -354,7 +341,41 @@ can't run Ruby inline but can call MCP tools. Defer until that workflow is real.
 Scrub `PATH_INFO` / `QUERY_STRING` for downstream access loggers. Deferred — needs
 to wrap the upstream logger rather than mutate env, which has blocked the design.
 
-### Possible Erlang / Elixir port (and the standalone C library that gates it)
+### Standalone C library (`libdataredactor`), then maybe Rust
+Wish of the user, 2026-12-26, no date: make the C part a library, and/or convert it to
+Rust. Suggested order, not decided: the C library first, then Rust behind the same C
+API, so the same tests can compare the two and the gem's Ruby side does not have to
+change again.
+
+**Already separate** (checked 2026-12-26): `matcher.c`, `matches.c`,
+`pattern_source.c`, `placeholder.c` and `patterns.c` compile without Ruby headers.
+They are about 80% of the C lines.
+
+**Missing before it can be a library:**
+- **No `exit(1)`.** A library must return an error, not end the program that uses
+  it. See "C audit" above.
+- **Move the plain-C work out of the Ruby files:** building the redacted text
+  (`build_redacted` in `redact.c`), the custom-pattern registry
+  (`custom_patterns.c`), and the windows for inputs over 64 KB, which are in Ruby
+  (`_each_window`).
+- **A handle instead of globals.** The engines (`g_eng`) and `custom_patterns` are
+  shared by the whole process, so two users of the library in one program would
+  share their custom patterns.
+- **One small public header** with a `dr_` prefix (`dr_redact()`, `dr_scan()`).
+  Names such as `custom_patterns`, `pattern_names` and `djb2` have no prefix today
+  and could clash with another library.
+
+**To settle before any Rust:**
+- **Which match wins.** The engine and POSIX `regexec` keep the longest match:
+  `(ab|abc)` redacts all of `abc`. Rust's `regex` crate is documented as taking the
+  first alternative that matches, so using it as is would change results. Confirm
+  this, then choose between porting the engine and a longest-match crate.
+- **Custom patterns** run on the C library's `regexec`. A Rust version needs its own
+  answer for them, see "Widen the GVL-free region to custom patterns".
+- **Building the source gem** would need a Rust toolchain wherever there is no
+  precompiled gem (Ruby 4.0 today).
+
+### Possible Erlang / Elixir port
 The C core is portable; the Ruby-specific layer is thin. **Verdict unchanged:
 defer until the Ruby gem has real adoption and someone asks** — a second ecosystem
 doubles maintenance (separate CI, Hex publishing, NIF safety story) while the
@@ -375,11 +396,8 @@ option isn't re-investigated:
      rescue — the ASan/fuzz CI gate is what makes this thinkable. Precompiled
      distribution exists (`elixir_make` + checksummed prebuilt artifacts, analog of
      the rake-compiler-dock native gems).
-  3. *Extract `libdataredactor` first (do this before any binding).* The engine
-     already compiles without Ruby — the alloc-gate and ASan CI jobs build
-     `matcher.c` standalone daily, so the seam is proven. A plain C library
-     (engine + pattern tables + a small `dr_redact()`/`dr_scan()` API) makes every
-     binding thin: Elixir NIF, Python cffi, Node N-API, the CLI.
+  3. *Extract `libdataredactor` first (do this before any binding).* See the entry
+     above. It makes every binding thin: Elixir NIF, Python cffi, Node N-API, the CLI.
 - **Market note:** Elixir has almost no redaction tooling (thin competition, small
   audience); Python already has Microsoft Presidio (huge audience, entrenched
   competitor). Elixir-via-NIF is the more winnable port; the

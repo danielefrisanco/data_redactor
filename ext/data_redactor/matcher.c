@@ -468,6 +468,8 @@ static unsigned g_pattern_gen = 0;
  * fixed pools (Puma/Sidekiq) just reuse the block for the thread's lifetime. */
 typedef struct {
     int          n;          /* number of scan_state_t entries in states[] */
+    int         *memo;       /* buffer for memo_t, shared by all engines */
+    size_t       memo_cap;
     scan_state_t states[];   /* flexible array member */
 } thread_block_t;
 
@@ -682,6 +684,7 @@ static void free_thread_block(void *p) {
     thread_block_t *b = (thread_block_t *)p;
     if (!b) return;
     for (int i = 0; i < b->n; i++) free_scan_state(&b->states[i]);
+    free(b->memo);
     free(b);
 }
 
@@ -711,6 +714,7 @@ static scan_state_t *thread_state(void) {
         thread_block_t *nb = realloc(t_block,
             sizeof(thread_block_t) + (size_t)g_eng_n * sizeof(scan_state_t));
         if (!nb) { perror("realloc"); exit(1); }
+        if (!t_block) { nb->memo = NULL; nb->memo_cap = 0; }
         memset(&nb->states[have], 0,
                (size_t)(g_eng_n - have) * sizeof(scan_state_t));
         nb->n = g_eng_n;
@@ -928,8 +932,129 @@ static void dfa_build_start(engine_t *eng, scan_state_t *st) {
 }
 
 /* ========================================================================
- * 9. Per-pattern scan (scan_one) — identical logic to the prototype
+ * 9. Per-pattern scan (scan_one)
  * ======================================================================== */
+
+/* What next_match and next_match_remembering return when they stop without one. */
+#define NO_MATCH     ((size_t)-1)
+#define LONG_ATTEMPT ((size_t)-2)
+
+/* A match is tried at every start byte, so a long run that keeps the DFA alive
+ * without matching would be read again from each of its bytes: quadratic. When an
+ * attempt has read LONG_RUN bytes and is still alive, scan_one goes on with
+ * next_match_remembering, which is linear on such runs, until it is past them.
+ * Remembering all the time instead costs 16% on normal text. */
+#define LONG_RUN 32
+
+/* The DFA state an earlier attempt had at each input offset in [lo, hi), where
+ * nothing it read from there on made a match. A later attempt in the same state
+ * at the same offset would read the same bytes to the same end, and its span is
+ * shorter, so min_len can't turn it into a match either: it can stop there. */
+typedef struct {
+    int   *states;   /* NULL if the buffer couldn't be allocated */
+    size_t lo, hi;
+} memo_t;
+
+/* Buffers above this many offsets (1 MB) are not kept after the scan. */
+#define MEMO_KEEP ((size_t)1 << 18)
+
+static int *memo_buffer(size_t len) {
+    thread_block_t *b = t_block;
+    if (b->memo_cap < len + 1) {
+        free(b->memo);
+        b->memo = malloc((len + 1) * sizeof(int));
+        b->memo_cap = b->memo ? len + 1 : 0;
+    }
+    return b->memo;
+}
+
+static void memo_trim(void) {
+    thread_block_t *b = t_block;
+    if (b->memo_cap <= MEMO_KEEP) return;
+    free(b->memo);
+    b->memo = NULL;
+    b->memo_cap = 0;
+}
+
+/* Try a match at each start from `*at` up to `last` (exclusive), and leave in `*at`
+ * the start that matched or where to go on from. Returns the end of the match,
+ * NO_MATCH, or LONG_ATTEMPT for a start to hand to next_match_remembering.
+ *
+ * This is where a scan spends its time. It is a function of its own, never inlined,
+ * so that all it uses stays in registers: inlined in scan_one, its variables went
+ * through memory on every attempt and the scan was over 10% slower. */
+static __attribute__((noinline))
+size_t next_match(engine_t *eng, scan_state_t *sst, const char *input, size_t len,
+                  size_t last, size_t *at) {
+    const unsigned char *in = (const unsigned char *)input;
+    const int   *trans = sst->dfa.trans, *matched = sst->dfa.matched;
+    const size_t min_len = eng->min_len;
+    const size_t end = last < len ? last : len;
+    size_t pos = *at, match_end = NO_MATCH;
+    size_t stop = 0;   /* where to look up from reading bytes: len, or a long attempt */
+
+    for (; pos < last; pos++) {
+        /* Most bytes can't start a match: the row of state 0 says which. A pattern
+         * that can match the empty string never gets a DFA (see use_dfa), so there
+         * is nothing to try at len. */
+        while (pos < end && trans[in[pos]] == DFA_DEAD) pos++;
+        if (pos >= end) { pos = last; break; }
+
+        int st = 0;
+        size_t sp = pos;
+        for (;;) {
+            int next = trans[st * 256 + in[sp]];
+            if (next < 0) {
+                if (next == DFA_DEAD) break;
+                next = dfa_compute_trans(eng, sst, st, in[sp]);
+                trans = sst->dfa.trans;
+                matched = sst->dfa.matched;
+                if (next == DFA_DEAD) break;
+            }
+            st = next;
+            sp++;
+            if (matched[st] && sp - pos >= min_len) match_end = sp;
+            if (sp >= stop) {
+                if (sp == len) break;
+                if (sp - pos >= LONG_RUN) { *at = pos; return LONG_ATTEMPT; }
+                stop = len - pos > LONG_RUN ? pos + LONG_RUN : len;
+            }
+        }
+        if (match_end != NO_MATCH) break;
+    }
+    *at = pos;
+    return match_end;
+}
+
+/* The same for the one start `pos`, stopping at a state the memo already has. */
+static __attribute__((noinline))
+size_t next_match_remembering(engine_t *eng, scan_state_t *sst, memo_t *memo,
+                              const char *input, size_t len, size_t pos) {
+    const dfa_t *d = &sst->dfa;
+    int   *states = memo->states;
+    size_t match_end = NO_MATCH, sp = pos;
+    /* Most later attempts die early, so remember only from where this one was long. */
+    if (pos >= memo->hi) memo->lo = memo->hi = pos + LONG_RUN;
+    size_t lo = memo->lo, hi = memo->hi;
+    for (int st = 0; st != DFA_DEAD; sp++) {
+        if (d->matched[st] && sp - pos >= eng->min_len) match_end = sp;
+        if (states && sp >= lo) {
+            if (sp >= hi) hi = sp + 1;
+            else if (states[sp] == st) break;
+            states[sp] = st;
+        }
+        if (sp == len) break;
+        int next = d->trans[st * 256 + (unsigned char)input[sp]];
+        if (next == TRANS_UNFILLED)
+            next = dfa_compute_trans(eng, sst, st, (unsigned char)input[sp]);
+        st = next;
+    }
+    memo->hi = hi;
+    /* The states up to a match do lead to one: forget them. */
+    if (match_end != NO_MATCH && match_end >= lo) memo->lo = match_end + 1;
+    if (memo->hi <= memo->lo) memo->lo = memo->hi = 0;
+    return match_end;
+}
 
 static size_t scan_one(int p, scan_state_t *state, const char *input, size_t len,
                        mm_match_t *out, size_t max, size_t count) {
@@ -950,6 +1075,14 @@ static size_t scan_one(int p, scan_state_t *state, const char *input, size_t len
     dfa_t *d = &sst->dfa;
     if (eng->use_dfa && d->n_states == 0) dfa_build_start(eng, sst);
 
+    /* The starts the DFA can handle. It has no ^ and no $, so a start at 0 of a
+     * boundary-wrapped pattern and starts that may reach the end of the input with a
+     * pattern that has $ go to the NFA. */
+    size_t dfa_from = eng->boundary_wrapped ? 1 : 0;
+    size_t dfa_to   = !eng->use_dfa ? 0 : !eng->has_eol ? len + 1
+                    : eng->max_len >= len ? 0 : len - eng->max_len;
+
+    memo_t memo = { NULL, 0, 0 };
     size_t pos = 0;
     while (pos <= len) {
         if (eng->can_skip) {
@@ -968,27 +1101,17 @@ static size_t scan_one(int p, scan_state_t *state, const char *input, size_t len
             if (pos >= len) break;
         }
 
-        size_t match_end = (size_t)-1;
+        size_t match_end = NO_MATCH;
         size_t sp = pos;
 
-        int near_eol = eng->has_eol &&
-                       (eng->max_len == LEN_UNBOUNDED ||
-                        pos + eng->max_len >= len);
-        int use_dfa_here = eng->use_dfa &&
-                           !(eng->boundary_wrapped && pos == 0) &&
-                           !near_eol;
-
-        if (use_dfa_here) {
-            int st = 0;
-            while (st != DFA_DEAD) {
-                if (d->matched[st] && sp - pos >= eng->min_len) match_end = sp;
-                if (sp == len) break;
-                int next = d->trans[st * 256 + (unsigned char)input[sp]];
-                if (next == TRANS_UNFILLED)
-                    next = dfa_compute_trans(eng, sst, st, (unsigned char)input[sp]);
-                st = next;
-                sp++;
+        if (pos >= dfa_from && pos < dfa_to) {
+            if (pos >= memo.hi) {
+                match_end = next_match(eng, sst, input, len, eng->can_skip ? pos + 1 : dfa_to, &pos);
+                if (match_end == NO_MATCH) continue;
             }
+            if (match_end == LONG_ATTEMPT && !memo.states) memo.states = memo_buffer(len);
+            if (match_end == LONG_ATTEMPT || pos < memo.hi)
+                match_end = next_match_remembering(eng, sst, &memo, input, len, pos);
         } else {
             int gen = ++sst->gen;
             cl->n = 0; cl->matched = 0;
@@ -1017,7 +1140,7 @@ static size_t scan_one(int p, scan_state_t *state, const char *input, size_t len
             }
         }
 
-        if (match_end != (size_t)-1) {
+        if (match_end != NO_MATCH) {
             size_t span = match_end - pos;
             size_t core_so = pos, core_eo = match_end;
             size_t resume = match_end;
@@ -1267,6 +1390,7 @@ size_t mm_scan(const char *input, size_t len,
         if (!enabled(enable_bits, n_bits, p)) continue;
         count = scan_one(p, cache, input, len, out, max, count);
     }
+    memo_trim();
     /* Per-call cursors: stack-allocated, one set per mm_scan, so concurrent
      * scans (GVL released for large inputs) never share a writable cursor. Sized
      * to g_eng_n (bounded by NUM_PATTERNS + customs); a VLA keeps it heap-free. */
