@@ -106,9 +106,15 @@ serve both neighbours" below).
 
   **`CHUNK_SIZE` is still needed**, but no longer for the time of the built-ins: it
   bounds the memory of a call, and custom patterns run on `regexec` in the same call.
-  What a linear scan makes possible is in TODO.md. Not covered: a pattern with no upper
-  length that ends in `$` always runs on the NFA and stays quadratic. No built-in has
-  that shape.
+  What a linear scan makes possible is in TODO.md.
+
+  Not covered, two shapes that stay quadratic: a pattern with no upper length that ends
+  in `$`, which always runs on the NFA, and one that repeats a group of two or more
+  characters, such as `(xx)*y` on a run of `x` (32 KB takes 1.2 s). The engine remembers
+  one state per offset, and there the attempts keep arriving in different ones. No
+  built-in ends in `$` that way, and none was quadratic in the spike's 15,603 inputs of
+  repeated text, but that is a search, not a proof. Custom patterns don't use this
+  engine.
 - **Embedded NUL round-trips (0.18.1, `fix/003-fix-embedded-nul-truncating-redact-and-s`; C audit finding 2).**
   `redact_builtins` already tracked the output length, but the result was built
   with `rb_str_new_cstr` and the custom stage used `strlen`/`regexec`, so the first

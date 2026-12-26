@@ -10,8 +10,9 @@ section at the bottom (kept here, not in DONE.md — it's reference, not a task)
 ## Engine & correctness
 
 ### Use the linear engine: larger windows and no 255 cap
-TASK-006 made the scan linear on long runs (see DONE.md), so time no longer limits
-how much text a call can take. Two leaks that were accepted because of it can go:
+TASK-006 made the scan linear on long runs for every built-in tried (see DONE.md for
+the shapes it does not cover). Two leaks that were accepted because of the old cost
+can now be looked at again:
 - **A match cut by a window can still leak.** Windows overlap by 1 KB, but eight
   built-ins and every custom pattern are unbounded: a 1742-byte presigned URL with an
   STS token, in minified JSON, leaked at 4 of 28 positions around the limit. A 4 KB
@@ -49,8 +50,9 @@ secrets in the text nothing changes. `MAX_OVERLAP` (`matches.c`) limits the sear
 Ideas, none tried:
 - **Move customs onto the v19 engine**, linear since TASK-006. This should
   also fix `[^,]+x` (not measured), which takes 21 s on 60 KB of ordinary words with
-  or without TASK-009. Blocked on multibyte character classes, see "Widen the GVL-free
-  region" below.
+  or without TASK-009. A custom pattern such as `(xx)*y` would still be quadratic there
+  (see DONE.md). Blocked on multibyte character classes, see "Widen the GVL-free region"
+  below.
 - **Lower `MAX_OVERLAP`.** A one-line change, but a custom token with more than that
   many characters inside a match can show its other end.
 - **Warn in `add_pattern`** about a pattern of this kind.
