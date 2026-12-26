@@ -63,3 +63,8 @@ Append-only. Newest entry at the bottom. Written by `/harness:handoff` and `/har
 - Fixed in 3182632: the hot loop is a function of its own (`next_match`). Against main, the built gem now takes 9.4% less time on the log and 6.6% less on the JSON (GCC 11). Matches are unchanged.
 - Second review of the new engine code: PASS, documentation findings only.
 - User: push again, wait for CI on PR #71 to pass, then merge. After the merge, cancel TASK-007.
+
+## 2026-12-26 18:55 — TASK-006 handoff
+- DONE: the throughput check failed a second time on PR #71 (4.24x → 3.64x). With GCC 13, as on CI, the pushed version was no faster than main. 44fbd31 (local, not pushed yet) finds match starts with the DFA's first row: 25% less time on the log with GCC 13, 31 to 37% on log and JSON with GCC 9.4, 11 and 14. All tests and comparisons with main pass on it.
+- NEXT: 1) user pushes 44fbd31 and this handoff. 2) Check CI on PR #71, above all "Throughput-trend history + PR comment". 3) Short review of 44fbd31, which the second review did not cover. 4) Give the user the corrected PR description (the speeds in the one sent before are out of date). 5) User merges, then cancel TASK-007.
+- BLOCKERS/QUESTIONS: it is not explained why CI measured 14% below main when GCC 13 here showed a tie. If the check fails again, propose measuring main and the PR on the same runner (noted on TASK-010); ask the user before changing the check.

@@ -84,3 +84,14 @@ notes:
   text: 'REVIEW: PASS — second review, of the engine as it is after 3182632. No bug found, all criteria
     met at -O3 on the reviewer''s own files too (log -7.5%, JSON -15.5%). Two findings in notes only,
     corrected.'
+- at: 2026-12-26 18:47
+  text: 'handoff: DONE: 44fbd31 makes next_match (ext/data_redactor/matcher.c) find starts with the DFA''s
+    first row. CI''s ''Throughput-trend history'' check had failed twice on PR #71 (3.29x, then 3.64x,
+    against 4.24x); with GCC 13, as on CI, the version in 3182632 only tied with main. Now against main:
+    GCC 13 log -25%; GCC 11 built gem -36% log, -31% JSON; GCC 9.4 -34% and -31%; Ruby 4.0 with GCC 14
+    -37% and -31%. 557 examples, all gates, 10,554 recorded and 30,000 generated inputs pass on it. |
+    NEXT: 1) user pushes, 2) check CI on PR #71, the trend check above all, 3) short review of 44fbd31
+    only (the second review covered the code before it), 4) corrected PR description, 5) user merges,
+    6) cancel TASK-007. | BLOCKERS/QUESTIONS: not explained: why CI measured 14% below main when GCC 13
+    here showed a tie. If the check fails again, compare main and the branch on the same runner instead
+    of with a stored number; that belongs to TASK-010, ask the user first.'
