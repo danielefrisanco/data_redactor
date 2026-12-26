@@ -91,7 +91,7 @@ healthy input.
 - **Dead code**: the 89 glibc `regcomp`s into `compiled_patterns[]` at `Init`
   (never read), and `mm_add`/`mm_remove`/`mm_clear_custom`/`mm_pattern_count` plus
   the `g_pattern_gen` invalidation (never called). `matcher.h` also still says the
-  GVL isn't released.
+  GVL isn't released. Do this after TASK-006, whose test plan uses `mm_add`.
 - **`rb_text` not locked across the GVL release** (4–64 KB direct path): another
   thread mutating the string can cause a use-after-free. Wrap the call in
   `rb_str_locktmp`/`rb_str_unlocktmp` inside `rb_ensure`.
@@ -354,7 +354,41 @@ can't run Ruby inline but can call MCP tools. Defer until that workflow is real.
 Scrub `PATH_INFO` / `QUERY_STRING` for downstream access loggers. Deferred — needs
 to wrap the upstream logger rather than mutate env, which has blocked the design.
 
-### Possible Erlang / Elixir port (and the standalone C library that gates it)
+### Standalone C library (`libdataredactor`), then maybe Rust
+Wish of the user, 2026-12-26, no date: make the C part a library, and/or convert it to
+Rust. Suggested order, not decided: the C library first, then Rust behind the same C
+API, so the same tests can compare the two and the gem's Ruby side does not have to
+change again.
+
+**Already separate** (checked 2026-12-26): `matcher.c`, `matches.c`,
+`pattern_source.c`, `placeholder.c` and `patterns.c` compile without Ruby headers.
+They are about 80% of the C lines.
+
+**Missing before it can be a library:**
+- **No `exit(1)`.** A library must return an error, not end the program that uses
+  it. See "C audit" above.
+- **Move the plain-C work out of the Ruby files:** building the redacted text
+  (`build_redacted` in `redact.c`), the custom-pattern registry
+  (`custom_patterns.c`), and the windows for inputs over 64 KB, which are in Ruby
+  (`_each_window`).
+- **A handle instead of globals.** The engines (`g_eng`) and `custom_patterns` are
+  shared by the whole process, so two users of the library in one program would
+  share their custom patterns.
+- **One small public header** with a `dr_` prefix (`dr_redact()`, `dr_scan()`).
+  Names such as `custom_patterns`, `pattern_names` and `djb2` have no prefix today
+  and could clash with another library.
+
+**To settle before any Rust:**
+- **Which match wins.** The engine and POSIX `regexec` keep the longest match:
+  `(ab|abc)` redacts all of `abc`. Rust's `regex` crate is documented as taking the
+  first alternative that matches, so using it as is would change results. Confirm
+  this, then choose between porting the engine and a longest-match crate.
+- **Custom patterns** run on the C library's `regexec`. A Rust version needs its own
+  answer for them, see "Widen the GVL-free region to custom patterns".
+- **Building the source gem** would need a Rust toolchain wherever there is no
+  precompiled gem (Ruby 4.0 today).
+
+### Possible Erlang / Elixir port
 The C core is portable; the Ruby-specific layer is thin. **Verdict unchanged:
 defer until the Ruby gem has real adoption and someone asks** — a second ecosystem
 doubles maintenance (separate CI, Hex publishing, NIF safety story) while the
@@ -375,11 +409,8 @@ option isn't re-investigated:
      rescue — the ASan/fuzz CI gate is what makes this thinkable. Precompiled
      distribution exists (`elixir_make` + checksummed prebuilt artifacts, analog of
      the rake-compiler-dock native gems).
-  3. *Extract `libdataredactor` first (do this before any binding).* The engine
-     already compiles without Ruby — the alloc-gate and ASan CI jobs build
-     `matcher.c` standalone daily, so the seam is proven. A plain C library
-     (engine + pattern tables + a small `dr_redact()`/`dr_scan()` API) makes every
-     binding thin: Elixir NIF, Python cffi, Node N-API, the CLI.
+  3. *Extract `libdataredactor` first (do this before any binding).* See the entry
+     above. It makes every binding thin: Elixir NIF, Python cffi, Node N-API, the CLI.
 - **Market note:** Elixir has almost no redaction tooling (thin competition, small
   audience); Python already has Microsoft Presidio (huge audience, entrenched
   competitor). Elixir-via-NIF is the more winnable port; the
