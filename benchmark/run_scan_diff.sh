@@ -8,7 +8,7 @@
 #   benchmark/run_scan_diff.sh time FILE...         speed on whole files
 #
 # AGAINST=main (any git revision) compares with the engine of that revision.
-# Without it, the reference is today's matcher.c without scan_remembering.
+# Without it, the reference is today's matcher.c without next_match_remembering.
 #
 # The CI gate runs under ASan/UBSan, then breaks the engine on purpose, one way at
 # a time, and fails if the comparison doesn't notice.
@@ -52,14 +52,15 @@ build() {
 if [ -n "${AGAINST:-}" ]; then
   git -C "$ROOT" show "$AGAINST:ext/data_redactor/matcher.c" > "$TMP/reference.c"
 else
-  patched reference.c 's/^#define LONG_ATTEMPT 32$/#define LONG_ATTEMPT ((size_t)-1)/'
+  patched reference.c 's/^#define LONG_RUN 32$/#define LONG_RUN ((size_t)-1)/'
 fi
 REF="$TMP/reference.c"
 
 if [ $# -gt 0 ]; then
-  # Where the linker puts a function changes its speed by up to 5%, even between
-  # identical copies. Starting each one on a cache line brings that to about 2%.
-  FAST="-O2 -falign-functions=64"
+  # Ruby builds the gem with -O3 -fPIC, and a loss can be small at -O2 and large there.
+  # Where the linker puts a function also changes its speed, even between identical
+  # copies. Starting each one on a cache line makes that smaller.
+  FAST="-O3 -fPIC -falign-functions=64"
   copy ref.o ref "$REF" "$FAST"
   copy ctl.o ctl "$REF" "$FAST"
   build scan_diff "$SRC" "$FAST -DWITH_CONTROL" "$TMP/ref.o $TMP/ctl.o"
@@ -94,12 +95,12 @@ for seed in 1 2 3; do
 done
 broken state "ignores the remembered state" \
   's/else if (states\[sp\] == st) break;/else break;/' & pids="$pids $!"
-broken late_over "goes over to remembering a byte late" \
-  's/if (sp - pos >= LONG_ATTEMPT) { \*at = pos;/if (sp - pos >= LONG_ATTEMPT) { *at = pos + 1;/' & pids="$pids $!"
-broken late_match "comes back after a match a byte late" \
-  's/if (memo && pos >= memo->hi) { \*at = pos;/if (memo \&\& pos >= memo->hi) { *at = pos + (match_end != (size_t)-1);/' & pids="$pids $!"
-broken late_fail "comes back after a failed attempt a byte late" \
-  's/if (memo && pos >= memo->hi) { \*at = pos;/if (memo \&\& pos >= memo->hi) { *at = pos + (match_end == (size_t)-1);/' & pids="$pids $!"
+broken late_over "starts remembering a byte late" \
+  's/if (sp - pos >= LONG_RUN) { \*at = pos;/if (sp - pos >= LONG_RUN) { *at = pos + 1;/' & pids="$pids $!"
+broken late_match "goes on a byte late after a match in a remembered run" \
+  's/pos = (span == 0) ? pos + 1 : resume;/pos = (span == 0) ? pos + 1 : resume + (resume < memo.hi);/' & pids="$pids $!"
+broken late_fail "goes on a byte late after a failed attempt in a remembered run" \
+  's/^            pos++;$/            pos += 1 + (pos < memo.hi);/' & pids="$pids $!"
 failed=0
 for pid in $pids; do wait "$pid" || failed=1; done
 exit "$failed"

@@ -2641,4 +2641,5 @@ repeats. The memo is recommended because it is the smaller change.
 Full findings, tables and limits: [`spikes/TASK-005-forward-reverse-scan.md`](spikes/TASK-005-forward-reverse-scan.md).
 
 **Shipped (2026-12-26, TASK-006).** The memo is in `matcher.c`, with one change: the scan goes back
-to the common loop once it is past the run. It costs 2 to 3% on normal text. See DONE.md.
+to the common loop once it is past the run. That loop is now a function of its own, which made
+normal text 7 to 15% faster instead of a few percent slower. See DONE.md.

@@ -1,9 +1,10 @@
-/* ci_scan_diff.c — correctness gate for scan_remembering (CI and local runs).
+/* ci_scan_diff.c — correctness gate for next_match_remembering (CI and local runs).
  *
- * When an attempt reads a long way, scan_one switches to scan_remembering, which
- * skips work an earlier attempt already did, and switches back after it. Together
- * they must find exactly what the plain loop finds. This checks that: every input
- * is scanned by the engine and by a reference, and the raw events are compared.
+ * When an attempt reads a long way, scan_one hands it to next_match_remembering,
+ * which skips work an earlier attempt already did, until the run is over. Together
+ * with next_match it must find exactly what next_match alone finds. This checks that:
+ * every input is scanned by the engine and by a reference, and the raw events are
+ * compared.
  * The reference is the same source with the switch turned off, or another version
  * of matcher.c (see run_scan_diff.sh).
  *

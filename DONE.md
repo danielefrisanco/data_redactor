@@ -84,24 +84,30 @@ serve both neighbours" below).
   others: `email`, `uri_with_password`, `keyname_anchored_secret` (on `tokentoken…`) and
   `aws_s3_presigned_url` (on its own host, repeated).
 
-  An attempt still alive after 32 bytes now switches to a second copy of the loop, which
+  An attempt still alive after 32 bytes is now handed to `next_match_remembering`, which
   records the DFA state at each offset. A later attempt that reaches a recorded state at
-  the same offset would read the same bytes to the same end, so it stops there. Once
-  past the run the scan goes back to the common loop. 64 KB of `x` takes 2.5 ms and
-  1 MB 43 ms, and 16 → 32 KB takes 1.7 to 2.0 times as long for all four patterns on
-  five shapes. Cost: 2 to 3% on 1 MB of log lines and JSON, and 4 bytes per input byte
-  per thread (256 KB for a full window) from the first long run on.
+  the same offset would read the same bytes to the same end, so it stops there. Past the
+  run, `next_match` takes over again. 64 KB of `x` takes about 3 ms and 1 MB about 45 ms,
+  and 16 → 32 KB takes 1.5 to 2.0 times as long for all four patterns on five shapes. It
+  needs 4 bytes per input byte per thread (256 KB for a full window) from the first long
+  run on.
 
-  The first version stayed in the second loop until the end of the input and checked
-  the length after every attempt. It cost 5 to 9% and was replaced. Timing it needed
-  care: two identical copies of the old engine differed by up to 5% depending only on
-  the order they were linked in, so `run_scan_diff.sh time` aligns every function and
-  times a second old copy as a control.
+  Normal text got faster, not slower. The loop that tries start after start is now a
+  small function of its own, so its variables stay in registers. Inlined in `scan_one`,
+  even the current offset went through memory. As Ruby builds the gem, 1 MB of log lines
+  takes 9% less time and JSON 7% (GCC 11); the engine alone is 13 to 14% faster with GCC 9
+  (released gems) and GCC 11.
+
+  Two earlier versions were slower and were replaced. The second reached a PR with a
+  measured cost of 2 to 3%, but it was measured at `-O2`. Ruby builds with `-O3`, where it
+  was 11 to 13%, and the throughput trend check caught it. `run_scan_diff.sh time` now
+  uses Ruby's flags. It also aligns every function and times a second copy of the old
+  engine as a control, because link order alone moved identical copies by up to 5%.
 
   Same events as the old engine on every input the spec suite sends (10,554) and on
   24,000 fuzz inputs built from the patterns' own openings. The `scan-diff-gate` CI job
   (`benchmark/ci_scan_diff.c`) keeps checking that against the same source with the
-  second loop off. It also breaks the engine on purpose in four ways and fails if that
+  remembering off. It also breaks the engine on purpose in four ways and fails if that
   goes unnoticed. Three specs guard the timing (32 KB against 16 KB, under 3 times).
 
   **`CHUNK_SIZE` is still needed**, but no longer for the time of the built-ins: it
