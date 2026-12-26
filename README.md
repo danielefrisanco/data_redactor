@@ -733,6 +733,9 @@ overlap resolution was quadratic in the number of matches per 64 KB chunk, so a
 chunk full of short tokens (e.g. `a@b.co ` lines, ~9k matches) took ~6× as long
 as a chunk with none. It now costs ~1.1×.
 
+Up to 0.18.1, four patterns were also quadratic on long unbroken runs (minified or
+encoded data, or hostile input): 64 KB of one letter took 8 s. It takes 2.5 ms now.
+
 | Size   | Time     | MB/s    |
 |--------|----------|---------|
 | 1 KB   | 0.14 ms  | 7.1     |

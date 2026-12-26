@@ -75,6 +75,40 @@ serve both neighbours" below).
   the Ruby API can't produce. Mutation-tested: dropping the zero-length guard,
   going back to pattern-order processing, and an off-by-one in the overlap test
   each fail it.
+- **Linear scan on long runs (unreleased, `perf/006-make-scan-one-linear-on-long-runs-with-a`; TASK-006, design from the TASK-005 spike).**
+  `scan_one` tries a match at every start byte and runs the DFA until it dies. On a
+  long run that keeps the DFA alive but never matches, every start read the rest of
+  the run again: 64 KB of `x` took 8 s in one `redact`, and 1 MB an estimated 2 minutes. That
+  is a way to stall any service that redacts text it receives. The first suspects,
+  `aws_secret_access_key` and the digit patterns, were wrong. Profiling found four
+  others: `email`, `uri_with_password`, `keyname_anchored_secret` (on `tokentoken…`) and
+  `aws_s3_presigned_url` (on its own host, repeated).
+
+  An attempt still alive after 32 bytes now switches to a second copy of the loop, which
+  records the DFA state at each offset. A later attempt that reaches a recorded state at
+  the same offset would read the same bytes to the same end, so it stops there. Once
+  past the run the scan goes back to the common loop. 64 KB of `x` takes 2.5 ms and
+  1 MB 43 ms, and 16 → 32 KB takes 1.7 to 2.0 times as long for all four patterns on
+  five shapes. Cost: 2 to 3% on 1 MB of log lines and JSON, and 4 bytes per input byte
+  per thread (256 KB for a full window) from the first long run on.
+
+  The first version stayed in the second loop until the end of the input and checked
+  the length after every attempt. It cost 5 to 9% and was replaced. Timing it needed
+  care: two identical copies of the old engine differed by up to 5% depending only on
+  the order they were linked in, so `run_scan_diff.sh time` aligns every function and
+  times a second old copy as a control.
+
+  Same events as the old engine on every input the spec suite sends (10,554) and on
+  24,000 fuzz inputs built from the patterns' own openings. The `scan-diff-gate` CI job
+  (`benchmark/ci_scan_diff.c`) keeps checking that against the same source with the
+  second loop off. It also breaks the engine on purpose in four ways and fails if that
+  goes unnoticed. Three specs guard the timing (32 KB against 16 KB, under 3 times).
+
+  **`CHUNK_SIZE` is still needed**, but no longer for the time of the built-ins: it
+  bounds the memory of a call, and custom patterns run on `regexec` in the same call.
+  What a linear scan makes possible is in TODO.md. Not covered: a pattern with no upper
+  length that ends in `$` always runs on the NFA and stays quadratic. No built-in has
+  that shape.
 - **Embedded NUL round-trips (0.18.1, `fix/003-fix-embedded-nul-truncating-redact-and-s`; C audit finding 2).**
   `redact_builtins` already tracked the output length, but the result was built
   with `rb_str_new_cstr` and the custom stage used `strlen`/`regexec`, so the first
@@ -127,7 +161,7 @@ serve both neighbours" below).
   1742-byte presigned URL in minified JSON leaked at 4 of 28 positions around
   the limit, so the output does not always equal a whole-input pass. A 4 KB
   overlap closed that case (+6% on 4 MB) but is still not a bound; the full fix
-  is a linear engine (TODO). A Ruby-only fix was rejected
+  is a linear engine (TASK-006, above) without windows (TODO). A Ruby-only fix was rejected
   because it scans each window twice. Re-scanning costs about 1.5%, and 256 KB
   takes the same time as one whole pass. Of the 11 new specs, 10 fail on the old
   code; the commit-limit sweep has no counterpart there.

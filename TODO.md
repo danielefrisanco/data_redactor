@@ -9,36 +9,20 @@ section at the bottom (kept here, not in DONE.md — it's reference, not a task)
 
 ## Engine & correctness
 
-### Engine is quadratic on a long alphanumeric run (perf)
-Found 2026-12-13 while scoping TASK-001. A single `_redact` call on one run of
-letters/digits with no separator costs time quadratic in the run length:
-64 KB of `x` takes 8.0 s, and 128 KB takes 31.6 s. Typical log/JSON shapes are
-linear (256 KB in about 22 ms). The likely cause is that candidates restart at
-every byte of the run and each one scans forward to the run end.
-`aws_secret_access_key`'s `{40}` and the boundary-wrapped digit patterns are the
-suspects, but this is not profiled yet.
-**Why chunking hides it:** the cost is quadratic *per call*, in the length that
-call sees. `redact` cuts large inputs into 64 KB windows, so each call costs at
-most ~8 s and the total grows linearly: 1 MB of `x` ≈ 16 windows × 8 s ≈ 2 min.
-One whole-input call would be (1 MB / 64 KB)² = 256 × 8 s ≈ 34 min. So the
-windows are a safety cap, not a fix. 8 s per 64 KB is still a DoS vector for
-anything that redacts attacker-controlled input (base64 blobs, minified
-payloads), and an input under 64 KB isn't chunked at all.
-**The windows also leave a leak:** they overlap by 1 KB (0.18.1), but eight
-built-ins and every custom pattern are unbounded. A match longer than the
-overlap with no whitespace can still leak at a cut: a 1742-byte presigned URL
-with an STS token, in minified JSON, leaked at 4 of 28 positions around the
-limit. A 4 KB overlap closed that probe (+6% on 4 MB) but is still not a bound.
-A linear engine lets built-ins drop the windows and closes this for them.
-**So does the 255 cap on pattern 15** (40+ char base64 runs): what is left of a
-longer run after the last full match, up to 39 bytes, stays visible. Dropping the
-cap today would grow the window over the whole run, which is quadratic for
-`email` and `uri_with_password`. Lift it once the engine is linear.
-Fix: profile which patterns dominate, then make the scan linear in the run
-(e.g. a single forward pass per run for fixed-width classes instead of a
-restart per start byte). Then reconsider whether `CHUNK_SIZE` is still needed.
-Spec idea: a timing-ratio guard like the linear-`mm_resolve` one in
-`chunking_spec.rb` (a 32 KB run vs a 16 KB run, ratio < 3).
+### Use the linear engine: larger windows and no 255 cap
+TASK-006 made the scan linear on long runs (see DONE.md), so time no longer limits
+how much text a call can take. Two leaks that were accepted because of it can go:
+- **A match cut by a window can still leak.** Windows overlap by 1 KB, but eight
+  built-ins and every custom pattern are unbounded: a 1742-byte presigned URL with an
+  STS token, in minified JSON, leaked at 4 of 28 positions around the limit. A 4 KB
+  overlap closed that probe (+6% on 4 MB) but is still not a bound. Scanning the whole
+  input at once is. Two things depend on the windows today: the memory of a call (6
+  bytes of events per input byte, and 4 more where the engine remembers a long run),
+  and custom patterns, which share the call and run on `regexec`.
+- **The 255 cap on pattern 15** (40+ char base64 runs): what is left of a longer run
+  after the last full match, up to 39 bytes, stays visible. Without the cap a window
+  grows over the whole run. That used to be quadratic for `email` and
+  `uri_with_password`, and is not any more. Not measured yet.
 
 ### Loose custom patterns are slow on text that is mostly secrets (perf)
 Accepted for 0.18.1 (user, 2026-12-24) as the cost of closing the custom-token leak
@@ -63,10 +47,10 @@ On log lines with an email each, `[a-z]{1,20}-[0-9]{4}` is 26% to 35% slower; wi
 secrets in the text nothing changes. `MAX_OVERLAP` (`matches.c`) limits the search to
 256 characters at each end of a match, so only matches under 512 are read whole.
 Ideas, none tried:
-- **Move customs onto the v19 engine** once its scan is linear (TASK-006). This also
-  fixes `[^,]+x`, which takes 21 s on 60 KB of ordinary words with or without
-  TASK-009. Blocked on multibyte character classes, see "Widen the GVL-free region"
-  below.
+- **Move customs onto the v19 engine**, linear since TASK-006. This should
+  also fix `[^,]+x` (not measured), which takes 21 s on 60 KB of ordinary words with
+  or without TASK-009. Blocked on multibyte character classes, see "Widen the GVL-free
+  region" below.
 - **Lower `MAX_OVERLAP`.** A one-line change, but a custom token with more than that
   many characters inside a match can show its other end.
 - **Warn in `add_pattern`** about a pattern of this kind.
@@ -91,7 +75,8 @@ healthy input.
 - **Dead code**: the 89 glibc `regcomp`s into `compiled_patterns[]` at `Init`
   (never read), and `mm_add`/`mm_remove`/`mm_clear_custom`/`mm_pattern_count` plus
   the `g_pattern_gen` invalidation (never called). `matcher.h` also still says the
-  GVL isn't released. Do this after TASK-006, whose test plan uses `mm_add`.
+  GVL isn't released. Two CI gates use `mm_add` to test shapes no built-in has
+  (`ci_asan_fuzz.c`, `ci_scan_diff.c`), so keep that one.
 - **`rb_text` not locked across the GVL release** (4–64 KB direct path): another
   thread mutating the string can cause a use-after-free. Wrap the call in
   `rb_str_locktmp`/`rb_str_unlocktmp` inside `rb_ensure`.

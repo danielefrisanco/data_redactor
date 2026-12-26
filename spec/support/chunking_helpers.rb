@@ -31,4 +31,15 @@ module ChunkingHelpers
     end
     text << neutral_filler(total - text.bytesize, spaces: spaces)
   end
+
+  # Seconds the fastest of 5 redact calls takes, after one to warm up. Best-of-5
+  # so a single scheduler hiccup can't fail a timing spec.
+  def best_redact_time(text)
+    DataRedactor.redact(text)
+    Array.new(5) do
+      t = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      DataRedactor.redact(text)
+      Process.clock_gettime(Process::CLOCK_MONOTONIC) - t
+    end.min
+  end
 end

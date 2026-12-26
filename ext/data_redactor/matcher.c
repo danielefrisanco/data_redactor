@@ -468,6 +468,8 @@ static unsigned g_pattern_gen = 0;
  * fixed pools (Puma/Sidekiq) just reuse the block for the thread's lifetime. */
 typedef struct {
     int          n;          /* number of scan_state_t entries in states[] */
+    int         *memo;       /* buffer for memo_t, shared by all engines */
+    size_t       memo_cap;
     scan_state_t states[];   /* flexible array member */
 } thread_block_t;
 
@@ -682,6 +684,7 @@ static void free_thread_block(void *p) {
     thread_block_t *b = (thread_block_t *)p;
     if (!b) return;
     for (int i = 0; i < b->n; i++) free_scan_state(&b->states[i]);
+    free(b->memo);
     free(b);
 }
 
@@ -711,6 +714,7 @@ static scan_state_t *thread_state(void) {
         thread_block_t *nb = realloc(t_block,
             sizeof(thread_block_t) + (size_t)g_eng_n * sizeof(scan_state_t));
         if (!nb) { perror("realloc"); exit(1); }
+        if (!t_block) { nb->memo = NULL; nb->memo_cap = 0; }
         memset(&nb->states[have], 0,
                (size_t)(g_eng_n - have) * sizeof(scan_state_t));
         nb->n = g_eng_n;
@@ -928,11 +932,76 @@ static void dfa_build_start(engine_t *eng, scan_state_t *st) {
 }
 
 /* ========================================================================
- * 9. Per-pattern scan (scan_one) — identical logic to the prototype
+ * 9. Per-pattern scan (scan_one)
  * ======================================================================== */
 
-static size_t scan_one(int p, scan_state_t *state, const char *input, size_t len,
-                       mm_match_t *out, size_t max, size_t count) {
+/* A match is tried at every start byte, so a long run that keeps the DFA alive
+ * without matching would be read again from each of its bytes: quadratic. When an
+ * attempt has read LONG_ATTEMPT bytes and is still alive, scan_one switches to
+ * scan_remembering, which is linear on such runs, and back once it is past them.
+ * Remembering all the time instead costs 16% on normal text. */
+#define LONG_ATTEMPT 32
+
+/* The DFA state an earlier attempt had at each input offset in [lo, hi), where
+ * nothing it read from there on made a match. A later attempt in the same state
+ * at the same offset would read the same bytes to the same end, and its span is
+ * shorter, so min_len can't turn it into a match either: it can stop there. */
+typedef struct {
+    int   *states;   /* NULL if the buffer couldn't be allocated */
+    size_t lo, hi;
+} memo_t;
+
+/* Buffers above this many offsets (1 MB) are not kept after the scan. */
+#define MEMO_KEEP ((size_t)1 << 18)
+
+static int *memo_buffer(size_t len) {
+    thread_block_t *b = t_block;
+    if (b->memo_cap < len + 1) {
+        free(b->memo);
+        b->memo = malloc((len + 1) * sizeof(int));
+        b->memo_cap = b->memo ? len + 1 : 0;
+    }
+    return b->memo;
+}
+
+static void memo_trim(void) {
+    thread_block_t *b = t_block;
+    if (b->memo_cap <= MEMO_KEEP) return;
+    free(b->memo);
+    b->memo = NULL;
+    b->memo_cap = 0;
+}
+
+/* Continue the attempt that began at `pos` and is in state `st` at offset `sp`,
+ * remembering its states. Returns where it stopped. */
+static size_t attempt_remembering(engine_t *eng, scan_state_t *sst, memo_t *memo,
+                                  const char *input, size_t len, size_t pos,
+                                  size_t sp, int st, size_t *match_end) {
+    dfa_t *d = &sst->dfa;
+    int *states = memo->states;
+    size_t hi = memo->hi;
+    while (st != DFA_DEAD) {
+        if (d->matched[st] && sp - pos >= eng->min_len) *match_end = sp;
+        if (sp >= hi) hi = sp + 1;
+        else if (states[sp] == st) break;
+        states[sp] = st;
+        if (sp == len) break;
+        int next = d->trans[st * 256 + (unsigned char)input[sp]];
+        if (next == TRANS_UNFILLED)
+            next = dfa_compute_trans(eng, sst, st, (unsigned char)input[sp]);
+        st = next;
+        sp++;
+    }
+    memo->hi = hi;
+    return sp;
+}
+
+/* Scan from `*at` on, and leave in it where to go on from, or len + 1 at the end.
+ * Inlined twice. With a NULL `memo` it is the common loop, which stops before the
+ * first long attempt. With one, it stops once nothing it remembers lies ahead. */
+static inline __attribute__((always_inline))
+size_t scan_from(int p, scan_state_t *state, const char *input, size_t len,
+                 mm_match_t *out, size_t max, size_t count, size_t *at, memo_t *memo) {
     engine_t     *eng = &g_eng[p];
     scan_state_t *sst = &state[p];
     prog_t       *pr  = &eng->prog;
@@ -950,7 +1019,8 @@ static size_t scan_one(int p, scan_state_t *state, const char *input, size_t len
     dfa_t *d = &sst->dfa;
     if (eng->use_dfa && d->n_states == 0) dfa_build_start(eng, sst);
 
-    size_t pos = 0;
+    size_t pos  = *at;
+    size_t stop = 0;   /* where the DFA loop next looks up from reading bytes */
     while (pos <= len) {
         if (eng->can_skip) {
             if (len - pos < eng->req_lit_len) break;
@@ -980,14 +1050,38 @@ static size_t scan_one(int p, scan_state_t *state, const char *input, size_t len
 
         if (use_dfa_here) {
             int st = 0;
+            int remember = memo && memo->states;
+            if (memo) {
+                /* Read up to where the memo starts. The first attempt is the long
+                 * one that led here: remember it from where it became long. */
+                if (!remember)                     stop = len;
+                else if (pos < memo->hi)           stop = pos > memo->lo ? pos : memo->lo;
+                else if (len - pos > LONG_ATTEMPT) stop = pos + LONG_ATTEMPT;
+                else                               stop = len;
+            }
             while (st != DFA_DEAD) {
                 if (d->matched[st] && sp - pos >= eng->min_len) match_end = sp;
-                if (sp == len) break;
+                if (sp >= stop) {
+                    if (memo || sp == len) break;
+                    if (sp - pos >= LONG_ATTEMPT) { *at = pos; return count; }
+                    stop = len - pos > LONG_ATTEMPT ? pos + LONG_ATTEMPT : len;
+                }
                 int next = d->trans[st * 256 + (unsigned char)input[sp]];
                 if (next == TRANS_UNFILLED)
                     next = dfa_compute_trans(eng, sst, st, (unsigned char)input[sp]);
                 st = next;
                 sp++;
+            }
+            if (remember) {
+                if (st != DFA_DEAD) {
+                    if (pos >= memo->hi) memo->lo = memo->hi = sp;
+                    sp = attempt_remembering(eng, sst, memo, input, len, pos, sp, st, &match_end);
+                }
+                /* The states up to a match do lead to one: forget them. */
+                if (match_end != (size_t)-1 && match_end >= memo->lo) {
+                    memo->lo = match_end + 1;
+                    if (memo->hi <= memo->lo) memo->lo = memo->hi = 0;
+                }
             }
         } else {
             int gen = ++sst->gen;
@@ -1065,8 +1159,27 @@ static size_t scan_one(int p, scan_state_t *state, const char *input, size_t len
         } else {
             pos++;
         }
+        if (memo && pos >= memo->hi) { *at = pos; return count; }
     }
+    *at = len + 1;
     return count;
+}
+
+static __attribute__((noinline))
+size_t scan_remembering(int p, scan_state_t *state, const char *input, size_t len,
+                        mm_match_t *out, size_t max, size_t count, size_t *at) {
+    memo_t memo = { memo_buffer(len), 0, 0 };
+    return scan_from(p, state, input, len, out, max, count, at, &memo);
+}
+
+static size_t scan_one(int p, scan_state_t *state, const char *input, size_t len,
+                       mm_match_t *out, size_t max, size_t count) {
+    size_t at = 0;
+    for (;;) {
+        count = scan_from(p, state, input, len, out, max, count, &at, NULL);
+        if (at > len) return count;
+        count = scan_remembering(p, state, input, len, out, max, count, &at);
+    }
 }
 
 /* ========================================================================
@@ -1267,6 +1380,7 @@ size_t mm_scan(const char *input, size_t len,
         if (!enabled(enable_bits, n_bits, p)) continue;
         count = scan_one(p, cache, input, len, out, max, count);
     }
+    memo_trim();
     /* Per-call cursors: stack-allocated, one set per mm_scan, so concurrent
      * scans (GVL released for large inputs) never share a writable cursor. Sized
      * to g_eng_n (bounded by NUM_PATTERNS + customs); a VLA keeps it heap-free. */

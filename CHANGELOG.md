@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Long unbroken runs no longer take seconds.** The time to redact or scan one long
+  run of characters without spaces grew with the square of its length: 64 KB of one
+  letter took 8 s, and 1 MB an estimated 2 minutes, enough for one request to stall a
+  service that redacts what it receives. It now grows with the length: 2.5 ms and
+  43 ms. Four patterns were affected: `email`, `uri_with_password`,
+  `keyname_anchored_secret` and `aws_s3_presigned_url`. The matches are the same as
+  before. Normal text pays a little for it: 1 MB of log lines or JSON takes 2 to 3%
+  longer. A thread that meets such a run keeps up to 1 MB more memory, usually 256 KB.
+  Custom patterns run on another engine and don't change.
+
 ## [0.18.1] - 2026-12-24
 
 ### Added
