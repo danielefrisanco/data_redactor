@@ -57,3 +57,9 @@ Append-only. Newest entry at the bottom. Written by `/harness:handoff` and `/har
 - Reviewer PASS on the first round. Its finding: patterns such as `(xx)*y` stay quadratic. No built-in was found to do that; stated in DONE.md and noted on TASK-011.
 - The branch also carries TASK-011 (second C audit, after TASK-010) and the "Standalone C library" entry in TODO.md, both asked for by the user.
 - User: push `perf/006-make-scan-one-linear-on-long-runs-with-a` and open the PR. After the merge, cancel TASK-007 (agreed with the user 2026-12-26). The new CI job has not run on GitHub yet.
+
+## 2026-12-26 — TASK-006 correction after PR #71 was opened
+- The entry above is wrong about normal text: that version was 11 to 13% slower as Ruby builds the gem (-O3). It had been measured at -O2. The CI check "Throughput-trend history" failed and showed it.
+- Fixed in 3182632: the hot loop is a function of its own (`next_match`). Against main, the built gem now takes 9.4% less time on the log and 6.6% less on the JSON (GCC 11). Matches are unchanged.
+- Second review of the new engine code: PASS, documentation findings only.
+- User: push again, wait for CI on PR #71 to pass, then merge. After the merge, cancel TASK-007.

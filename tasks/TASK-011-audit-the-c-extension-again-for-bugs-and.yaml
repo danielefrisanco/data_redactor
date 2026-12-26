@@ -36,3 +36,10 @@ notes:
     quadratic because the engine remembers one state per offset (32 KB of x takes 1.2 s). Check the built-ins
     for that shape again. The step in scan_from that forgets the states up to a match has no test that
     notices when it is broken; decide whether it can matter, then test it or remove it.'
+- at: 2026-12-26 18:36
+  text: 'Corrections and additions from the second TASK-006 review. The step that forgets the states up
+    to a match is in next_match_remembering (matcher.c), not scan_from; by reasoning only, it can matter
+    just for matches of 0 or 1 byte, which no built-in has. The CI gate scan-diff compares today''s file
+    with itself without remembering, so it can''t notice a bug in next_match, which both sides share:
+    only ''AGAINST=main benchmark/run_scan_diff.sh fuzz N SEED'' does. Consider a fixed reference for
+    CI.'

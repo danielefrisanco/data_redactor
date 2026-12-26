@@ -80,3 +80,7 @@ notes:
     main at -O3: log -13.2% (control -0.5%), JSON -13.4% (control -0.6%); built gem with GCC 11: -9.4%
     and -6.6%; GCC 9.4 of the release image: -13.0% and -14.2%. The suite, all gates, the recorded inputs
     and the fuzz against main were repeated on the new code and pass.'
+- at: 2026-12-26 18:36
+  text: 'REVIEW: PASS — second review, of the engine as it is after 3182632. No bug found, all criteria
+    met at -O3 on the reviewer''s own files too (log -7.5%, JSON -15.5%). Two findings in notes only,
+    corrected.'
