@@ -7,7 +7,8 @@ name: Release gems (source + precompiled binaries)
 # Triggers:
 #   - release.published: automatic on every GitHub release
 #   - workflow_dispatch: re-run manually to rebuild & republish at any time
-#     (useful if a build flakes, or to backfill binaries for an old release)
+#     (useful if a build flakes, or to backfill binaries for an old release).
+#     Refs up to v0.18.2 can't be published: their native gems don't load.
 
 on:
   release:
