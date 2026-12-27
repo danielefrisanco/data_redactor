@@ -417,6 +417,16 @@ jobs:
           fi
           echo "OK: native gem contains compiled .so, no ext/ sources"
 
+      # The specs load the extension compiled in the source tree. This runs the gem users
+      # get, in a clean image of every Ruby version it is built for.
+      - name: Install and use the gem on every Ruby version
+        run: |
+          gem_file=$(ls pkg/data_redactor-*-x86_64-linux.gem | head -1)
+          for ruby in 3.0 3.1 3.2 3.3 3.4 4.0; do
+            docker run --rm --network none -v "$PWD:/repo:ro" "ruby:$ruby-slim" \
+              ruby /repo/.github/scripts/check_native_gem.rb "/repo/$gem_file"
+          done
+
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: native-gem-x86_64-linux-smoke

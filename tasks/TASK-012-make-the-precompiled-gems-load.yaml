@@ -1,0 +1,78 @@
+id: TASK-012
+title: Make the precompiled gems load
+type: fix
+status: done
+priority: high
+created: '2026-12-27'
+updated: '2026-12-27'
+branch: fix/012-make-the-precompiled-gems-load
+depends_on: []
+context: 'Found 2026-12-27 after publishing 0.18.2: `require "data_redactor"` raises LoadError with every
+  precompiled gem since 0.7.2. lib/data_redactor.rb requires only data_redactor/data_redactor, but a precompiled
+  gem has one extension per Ruby version, in lib/data_redactor/<minor>/data_redactor.so (.bundle on macOS).
+  Tried with the x86_64-linux gems of 0.18.1 and 0.18.2; for the other versions and platforms it follows
+  from the file layout. The 0.18.2 source gem works. CI did not notice because it only lists the files
+  in the native gem; the specs and the Alpine job load a locally compiled extension. Agreed with the user:
+  load the folder of the running Ruby version first, then the current path; add a CI step that installs
+  the precompiled gem and loads it; release as 0.18.3. The README also names the wrong Ruby versions for
+  the precompiled gems: they contain 3.0 to 4.0.'
+acceptance_criteria:
+- A native gem built from the branch installs and redacts in clean Ruby images on every Ruby version it
+  contains (3.0 to 4.0), on x86_64-linux and x86_64-linux-musl
+- The source gem and `rake compile` still load
+- A spec fails if the extension in the folder of the running Ruby version is not loaded
+- The cross-compile smoke job in ci.yml installs the gem it built and uses it on every Ruby version it
+  contains; the same check fails on the published 0.18.2 native gem
+- release-binaries.yml installs and uses each of the 6 native gems on a matching machine before the publish
+  job, which does not run if one fails
+- README names the Ruby versions the precompiled gems contain, and CHANGELOG has an entry under [Unreleased]
+plan: []
+notes:
+- at: 2026-12-27 14:34
+  text: started on fix/012-make-the-precompiled-gems-load
+- at: 2026-12-27 14:40
+  text: 'Fix and CI checks committed. Tried here with gems built from the branch in clean images: glibc
+    on Ruby 3.0 to 4.0 and Alpine on 3.1 to 4.0 install and redact; the published 0.18.2 gems fail the
+    same check. Ruby 3.0 on Alpine is an exception to the first criterion: its RubyGems 3.2.33 installs
+    the glibc gem, which can''t load there. With RubyGems 3.5.23 the musl gem works; the README says so.
+    560 examples pass. Not tried yet: the ARM and macOS gems and the check-native job, which need a dry
+    run of release-binaries.yml on GitHub (publish=false). NEXT: user pushes the branch, dry run, review,
+    PR.'
+- at: 2026-12-27 14:44
+  text: 'Dry run of release-binaries.yml on GitHub (run 52117245398, commit 8e940da, publish=false): all
+    7 gems build, and all six check-native jobs pass: x86_64 and aarch64 Linux, glibc and musl, on every
+    Ruby version listed, arm64 and x86_64 macOS on Ruby 3.4. The publish job was skipped.'
+- at: 2026-12-27 14:47
+  text: 'REVIEW: FAIL — the README workaround (force_ruby_platform in the Gemfile) is rejected by the
+    Bundler of Ruby 3.0. Minor: the loader rescues every LoadError, which hides why a broken extension
+    fails; the header of release-binaries.yml still offers to backfill old releases.'
+- at: 2026-12-27 14:48
+  text: 'Review findings fixed. README: the Gemfile option needs Bundler 2.3.18 (tried 2.2.33 and 2.3.17:
+    rejected; 2.3.18 and 2.5.23: work). The loader picks by folder instead of rescuing LoadError, with
+    a spec. The workflow header names the refs that can''t be published again. Repeated on the new code:
+    561 examples pass; rebuilt gems pass on glibc 3.0 to 4.0 and Alpine 3.1 to 4.0; a source gem built
+    from the branch compiles, installs and redacts on Ruby 2.7, 3.0 and 4.0.'
+- at: 2026-12-27 14:49
+  text: 'handoff: DONE: precompiled gems load (lib/data_redactor.rb picks the folder of the running Ruby),
+    specs, install-and-use checks in ci.yml and release-binaries.yml, README, CHANGELOG. First review
+    FAIL, all three findings fixed in f5496d9 and ade33b4; 561 examples and the rebuilt x86_64 gems pass.
+    | NEXT: 1) second review: it was still running at the handoff, so run it again if there is no verdict
+    here, 2) complete the task, 3) user pushes, PR, CI, merge, 4) release 0.18.3 with rs-release. | BLOCKERS/QUESTIONS:
+    none. The ARM and macOS dry run was on 8e940da, before the loader changed; the release workflow repeats
+    that check before publishing. A new dry run before the merge is optional.'
+- at: 2026-12-27 14:50
+  text: 'REVIEW: PASS — second review: all three findings fixed, nothing new that blocks the merge, 561
+    examples pass, a second dry run is not needed before the merge. One remark, not blocking and not tried:
+    a Bundler app on a Bundler older than 2.3.18 needs ''bundle config set force_ruby_platform true'';
+    the README does not say so.'
+- at: 2026-12-27 14:50
+  text: done — reviewer PASS, 561 examples pass. Gems built from the branch install and redact on x86_64
+    glibc (Ruby 3.0 to 4.0) and Alpine (3.1 to 4.0; 3.0 is the documented exception), the source gem on
+    2.7, 3.0 and 4.0. All six platforms passed the GitHub dry run, before the last loader change. The
+    published 0.18.2 gems fail the same check.
+- at: 2026-12-27 16:33
+  text: 'after done: CI on PR #72 failed on Ruby 3.2 to 4.0, only in spec/loading_spec.rb (Bundler got
+    into the child process through BUNDLER_SETUP). Fixed in the spec and in check_native_gem.rb (f00f14d).
+    Full suite passes on 3.1, 3.2, 3.4 and 4.0 through bundle exec (561 examples); the gem check passes
+    on 3.2, 3.4 and 4.0 with and without bundle exec. NEXT: user pushes, CI on PR #72 green including
+    the cross-compile smoke job, merge, release 0.18.3.'
