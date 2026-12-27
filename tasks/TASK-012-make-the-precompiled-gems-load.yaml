@@ -30,3 +30,11 @@ plan: []
 notes:
 - at: 2026-12-27 14:34
   text: started on fix/012-make-the-precompiled-gems-load
+- at: 2026-12-27 14:40
+  text: 'Fix and CI checks committed. Tried here with gems built from the branch in clean images: glibc
+    on Ruby 3.0 to 4.0 and Alpine on 3.1 to 4.0 install and redact; the published 0.18.2 gems fail the
+    same check. Ruby 3.0 on Alpine is an exception to the first criterion: its RubyGems 3.2.33 installs
+    the glibc gem, which can''t load there. With RubyGems 3.5.23 the musl gem works; the README says so.
+    560 examples pass. Not tried yet: the ARM and macOS gems and the check-native job, which need a dry
+    run of release-binaries.yml on GitHub (publish=false). NEXT: user pushes the branch, dry run, review,
+    PR.'
