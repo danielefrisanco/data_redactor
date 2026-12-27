@@ -78,3 +78,8 @@ Append-only. Newest entry at the bottom. Written by `/harness:handoff` and `/har
 - The second review passed. This replaces steps 1 and 2 of the handoff above.
 - User: push fix/012-make-the-precompiled-gems-load and open the PR; merge when CI is green.
 - Then release 0.18.3 with rs-release, and install and require a published precompiled gem.
+
+## 2026-12-27 16:33 — TASK-012 fix after CI
+- PR #72 failed on Ruby 3.2 to 4.0, only in spec/loading_spec.rb: Bundler got into the child process through BUNDLER_SETUP. Fixed in f00f14d; the full suite passes on 3.1, 3.2, 3.4 and 4.0.
+- User: push, then merge PR #72 when CI is green, including the cross-compile smoke job, which was skipped so far.
+- Then release 0.18.3 with rs-release, and install and require a published precompiled gem.
