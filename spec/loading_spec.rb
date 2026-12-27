@@ -16,7 +16,9 @@ RSpec.describe "loading the extension" do
   def load_gem(lib)
     script = 'require "data_redactor"; ' \
              'puts $LOADED_FEATURES.grep(/data_redactor\.(so|bundle)\z/), DataRedactor.redact("a@example.com")'
-    Open3.capture2e({ "RUBYOPT" => nil, "RUBYLIB" => nil }, RbConfig.ruby, "-I", lib, "-e", script)
+    # Ruby 3.2+ requires BUNDLER_SETUP at start, and Bundler loads this repo's version.rb.
+    env = { "RUBYOPT" => nil, "RUBYLIB" => nil, "BUNDLER_SETUP" => nil }
+    Open3.capture2e(env, RbConfig.ruby, "-I", lib, "-e", script)
   end
 
   around do |example|

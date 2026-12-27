@@ -24,7 +24,7 @@ RUBY
 Dir.mktmpdir do |dir|
   home = File.realpath(dir)
   env  = { "GEM_HOME" => home, "GEM_PATH" => home,
-           "RUBYOPT" => nil, "RUBYLIB" => nil, "BUNDLE_GEMFILE" => nil }
+           "RUBYOPT" => nil, "RUBYLIB" => nil, "BUNDLE_GEMFILE" => nil, "BUNDLER_SETUP" => nil }
 
   output, status = Open3.capture2e(env, RbConfig.ruby, "-S", "gem", "install", "--local",
                                    "--no-document", "--install-dir", home, gem_file)
