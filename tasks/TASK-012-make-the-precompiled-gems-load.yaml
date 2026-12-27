@@ -1,7 +1,7 @@
 id: TASK-012
 title: Make the precompiled gems load
 type: fix
-status: in_progress
+status: review
 priority: high
 created: '2026-12-27'
 updated: '2026-12-27'
@@ -42,3 +42,13 @@ notes:
   text: 'Dry run of release-binaries.yml on GitHub (run 52117245398, commit 8e940da, publish=false): all
     7 gems build, and all six check-native jobs pass: x86_64 and aarch64 Linux, glibc and musl, on every
     Ruby version listed, arm64 and x86_64 macOS on Ruby 3.4. The publish job was skipped.'
+- at: 2026-12-27 14:47
+  text: 'REVIEW: FAIL — the README workaround (force_ruby_platform in the Gemfile) is rejected by the
+    Bundler of Ruby 3.0. Minor: the loader rescues every LoadError, which hides why a broken extension
+    fails; the header of release-binaries.yml still offers to backfill old releases.'
+- at: 2026-12-27 14:48
+  text: 'Review findings fixed. README: the Gemfile option needs Bundler 2.3.18 (tried 2.2.33 and 2.3.17:
+    rejected; 2.3.18 and 2.5.23: work). The loader picks by folder instead of rescuing LoadError, with
+    a spec. The workflow header names the refs that can''t be published again. Repeated on the new code:
+    561 examples pass; rebuilt gems pass on glibc 3.0 to 4.0 and Alpine 3.1 to 4.0; a source gem built
+    from the branch compiles, installs and redacts on Ruby 2.7, 3.0 and 4.0.'
