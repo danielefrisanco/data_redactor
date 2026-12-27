@@ -1,0 +1,32 @@
+id: TASK-012
+title: Make the precompiled gems load
+type: fix
+status: in_progress
+priority: high
+created: '2026-12-27'
+updated: '2026-12-27'
+branch: fix/012-make-the-precompiled-gems-load
+depends_on: []
+context: 'Found 2026-12-27 after publishing 0.18.2: `require "data_redactor"` raises LoadError with every
+  precompiled gem since 0.7.2. lib/data_redactor.rb requires only data_redactor/data_redactor, but a precompiled
+  gem has one extension per Ruby version, in lib/data_redactor/<minor>/data_redactor.so (.bundle on macOS).
+  Tried with the x86_64-linux gems of 0.18.1 and 0.18.2; for the other versions and platforms it follows
+  from the file layout. The 0.18.2 source gem works. CI did not notice because it only lists the files
+  in the native gem; the specs and the Alpine job load a locally compiled extension. Agreed with the user:
+  load the folder of the running Ruby version first, then the current path; add a CI step that installs
+  the precompiled gem and loads it; release as 0.18.3. The README also names the wrong Ruby versions for
+  the precompiled gems: they contain 3.0 to 4.0.'
+acceptance_criteria:
+- A native gem built from the branch installs and redacts in clean Ruby images on every Ruby version it
+  contains (3.0 to 4.0), on x86_64-linux and x86_64-linux-musl
+- The source gem and `rake compile` still load
+- A spec fails if the extension in the folder of the running Ruby version is not loaded
+- The cross-compile smoke job in ci.yml installs the gem it built and uses it on every Ruby version it
+  contains; the same check fails on the published 0.18.2 native gem
+- release-binaries.yml installs and uses each of the 6 native gems on a matching machine before the publish
+  job, which does not run if one fails
+- README names the Ruby versions the precompiled gems contain, and CHANGELOG has an entry under [Unreleased]
+plan: []
+notes:
+- at: 2026-12-27 14:34
+  text: started on fix/012-make-the-precompiled-gems-load
