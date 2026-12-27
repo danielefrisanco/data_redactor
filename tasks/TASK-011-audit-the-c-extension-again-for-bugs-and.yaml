@@ -1,0 +1,45 @@
+id: TASK-011
+title: Audit the C extension again for bugs and performance
+type: spike
+status: todo
+priority: medium
+created: '2026-12-26'
+updated: '2026-12-26'
+branch: null
+depends_on:
+- TASK-010
+context: 'User, 2026-12-26: after TASK-010, check the C part again for bugs, performance improvements
+  and so on. The first audit is docs/c_extension_audit_2026-09-18.md. Checked in the code on 2026-12-26,
+  still open from it and without a task: findings 4 (exit on allocation failure), 5 (locale-dependent
+  isalnum), 7 (fixed stack in compute_first_set), 10 (unused code), 11 (input string not locked while
+  the GVL is released) and 12 (backreferences accepted by add_pattern); 8 (no cap on the DFA cache) was
+  not re-checked. TASK-006 and TASK-009 change much of the code the first audit read, so read it fresh.
+  The user wants the C part to become a standalone library later, maybe Rust: see the libdataredactor
+  entry in TODO.md for what is missing.'
+acceptance_criteria:
+- A new audit report in docs/ covers all of ext/data_redactor, for bugs, performance and cleanup, and
+  says for each finding whether it was reproduced or only read in the code
+- Each of the 12 findings in docs/c_extension_audit_2026-09-18.md is marked fixed or still open
+- Each problem worth fixing has its own task, including what blocks the standalone C library entry in
+  TODO.md
+plan: []
+notes:
+- at: 2026-12-26 17:55
+  text: 'Seen during TASK-006, not fixed. (1) dfa_intern (matcher.c) calls memcpy with a NULL pointer
+    and length 0 for a pattern that can only start at ^, such as ^ID-[0-9]{4}: UBSan reports it. No built-in
+    has that shape, and customs don''t use this engine. (2) From reading only, not verified: the overflow
+    guard on sst->gen allows 2*(len+2) steps per scan, but the NFA path adds one per byte of every attempt,
+    so it may use more than that. (3) A pattern with no upper length that ends in $ stays quadratic, because
+    it runs on the NFA. No built-in has that shape.'
+- at: 2026-12-26 18:07
+  text: 'Also from the TASK-006 review: patterns that repeat a group, such as (xx)*y or (abab)*y, stay
+    quadratic because the engine remembers one state per offset (32 KB of x takes 1.2 s). Check the built-ins
+    for that shape again. The step in scan_from that forgets the states up to a match has no test that
+    notices when it is broken; decide whether it can matter, then test it or remove it.'
+- at: 2026-12-26 18:36
+  text: 'Corrections and additions from the second TASK-006 review. The step that forgets the states up
+    to a match is in next_match_remembering (matcher.c), not scan_from; by reasoning only, it can matter
+    just for matches of 0 or 1 byte, which no built-in has. The CI gate scan-diff compares today''s file
+    with itself without remembering, so it can''t notice a bug in next_match, which both sides share:
+    only ''AGAINST=main benchmark/run_scan_diff.sh fuzz N SEED'' does. Consider a fixed reference for
+    CI.'

@@ -243,6 +243,19 @@ jobs:
       - name: Build and run the mm_resolve oracle check
         run: benchmark/run_resolve_check.sh
 
+  scan-diff-gate:
+    name: Long-run scan correctness gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      # No Ruby needed: checks that the engine finds the same matches with and
+      # without its fast way over long runs, on inputs built from the patterns
+      # themselves (under ASan/UBSan), then breaks the engine on purpose and fails
+      # if that goes unnoticed. Fixed seeds -> hard gate.
+      - name: Build and run the scan comparison
+        run: benchmark/run_scan_diff.sh
+
   throughput-gate:
     name: Relative throughput regression gate
     runs-on: ubuntu-latest

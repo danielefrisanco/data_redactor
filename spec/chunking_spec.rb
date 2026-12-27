@@ -323,19 +323,27 @@ RSpec.describe DataRedactor do
       # Regression guard for the O(n^2) resolver: scanning costs about the same
       # per byte either way, so the gap is resolve cost. Measured ratio: ~6.4 with
       # the quadratic resolver, ~1.1 with the linear one, stable under CPU load.
-      # Best-of-5 so a single scheduler hiccup can't fail it.
       dense  = "a@b.co " * 9_362
       sparse = ("The quick brown fox jumps over the lazy dog. " * 1_500).byteslice(0, dense.bytesize)
       expect(DataRedactor.scan(sparse)[:matches]).to be_empty
-      best = lambda do |s|
-        DataRedactor.redact(s)
-        Array.new(5) do
-          t = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-          DataRedactor.redact(s)
-          Process.clock_gettime(Process::CLOCK_MONOTONIC) - t
-        end.min
+      expect(best_redact_time(dense) / best_redact_time(sparse)).to be < 3.0
+    end
+  end
+
+  # scan_one retries at every start byte. On a long run that never matches, each
+  # try used to read the rest of the run again: twice the text took 4 times as
+  # long, and 64 KB of "x" took 8 s. The three shapes hit different patterns:
+  # email and uri_with_password, keyname_anchored_secret, aws_s3_presigned_url.
+  describe "long runs that never match" do
+    {
+      "one letter"            => "x",
+      "a key name, repeated"  => "token",
+      "an S3 host, repeated"  => "https://mybucket.s3.amazonaws.com/",
+    }.each do |label, unit|
+      it "takes about twice as long for twice the text: #{label}" do
+        half, full = [16_384, 32_768].map { |size| (unit * (size / unit.bytesize + 1)).byteslice(0, size) }
+        expect(best_redact_time(full) / best_redact_time(half)).to be < 3.0
       end
-      expect(best.call(dense) / best.call(sparse)).to be < 3.0
     end
   end
 

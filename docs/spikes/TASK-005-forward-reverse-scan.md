@@ -1,6 +1,7 @@
 # TASK-005 spike: a linear scan for the engine
 
-**Status: complete. The user chose option 1 on 2026-12-23.** Measured 2026-12-13 and
+**Status: complete. The user chose option 1 on 2026-12-23, and TASK-006 shipped it with a
+simpler hand-over (see DONE.md).** Measured 2026-12-13 and
 2026-12-23 against `scan_one` as it is on `main` after 0.18.1's TASK-008.
 
 **Recommendation: option 1, the failed-state memo (TASK-006), with a hand-over after an
@@ -175,7 +176,6 @@ the fast path.
 
 ## Reproducing
 
-`benchmark/run_spike_fwd_rev.sh [part]` builds and runs the prototype
-(`benchmark/spike_fwd_rev.c`, samples from `benchmark/spike_fwd_rev_samples.rb`). It copies
-`scan_one` out of `matcher.c` and patches it at build time, so it stops if the engine changes.
-Nothing under `ext/` is modified. Generated files go to `benchmark/spike_out/`, untracked.
+The prototype patched a copy of `scan_one`, so it stopped working when TASK-006 changed that
+function, and was deleted there. It is in git at `971bcb8`: check that revision out and run
+`benchmark/run_spike_fwd_rev.sh [part]`.
