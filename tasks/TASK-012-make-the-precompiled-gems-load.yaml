@@ -1,7 +1,7 @@
 id: TASK-012
 title: Make the precompiled gems load
 type: fix
-status: review
+status: done
 priority: high
 created: '2026-12-27'
 updated: '2026-12-27'
@@ -60,3 +60,13 @@ notes:
     here, 2) complete the task, 3) user pushes, PR, CI, merge, 4) release 0.18.3 with rs-release. | BLOCKERS/QUESTIONS:
     none. The ARM and macOS dry run was on 8e940da, before the loader changed; the release workflow repeats
     that check before publishing. A new dry run before the merge is optional.'
+- at: 2026-12-27 14:50
+  text: 'REVIEW: PASS — second review: all three findings fixed, nothing new that blocks the merge, 561
+    examples pass, a second dry run is not needed before the merge. One remark, not blocking and not tried:
+    a Bundler app on a Bundler older than 2.3.18 needs ''bundle config set force_ruby_platform true'';
+    the README does not say so.'
+- at: 2026-12-27 14:50
+  text: done — reviewer PASS, 561 examples pass. Gems built from the branch install and redact on x86_64
+    glibc (Ruby 3.0 to 4.0) and Alpine (3.1 to 4.0; 3.0 is the documented exception), the source gem on
+    2.7, 3.0 and 4.0. All six platforms passed the GitHub dry run, before the last loader change. The
+    published 0.18.2 gems fail the same check.

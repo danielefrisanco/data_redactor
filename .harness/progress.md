@@ -73,3 +73,8 @@ Append-only. Newest entry at the bottom. Written by `/harness:handoff` and `/har
 - DONE: 0.18.2 is released (TASK-006), and TASK-007 is cancelled. Then found that no precompiled gem since 0.7.2 loads (LoadError on require); only the source gem works. TASK-012 fixes it on fix/012-make-the-precompiled-gems-load, and CI now installs and uses the built gems. The first review failed on a README instruction; its three findings are fixed and tested (561 examples, x86_64 gems on glibc and Alpine, source gem on Ruby 2.7, 3.0 and 4.0).
 - NEXT: 1) verdict of the second review; run it again if TASK-012 has no note with it. 2) /harness:complete-task TASK-012. 3) User pushes the branch, opens the PR, merges when CI is green. 4) Release 0.18.3 with rs-release, then install a published precompiled gem and require it.
 - BLOCKERS/QUESTIONS: none. The dry run on ARM and macOS (run 52117245398) was before the last loader change; the release workflow repeats the check before publishing, so a new dry run is optional.
+
+## 2026-12-27 14:50 — TASK-012 done: Make the precompiled gems load
+- The second review passed. This replaces steps 1 and 2 of the handoff above.
+- User: push fix/012-make-the-precompiled-gems-load and open the PR; merge when CI is green.
+- Then release 0.18.3 with rs-release, and install and require a published precompiled gem.
