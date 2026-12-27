@@ -1,7 +1,13 @@
 require "set"
 require "json"
 require_relative "data_redactor/version"
-require_relative "data_redactor/data_redactor" # loads the compiled .so
+begin
+  # A precompiled gem has one extension per Ruby version, in data_redactor/3.4/ and so on.
+  require_relative "data_redactor/#{RUBY_VERSION[/\d+\.\d+/]}/data_redactor"
+rescue LoadError
+  # Compiled on install, or by rake compile.
+  require_relative "data_redactor/data_redactor"
+end
 require_relative "data_redactor/name_pattern"
 
 # High-performance regex-based redactor for sensitive data.

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **The precompiled gems load.** Since 0.7.2, `require "data_redactor"` raised
+  `LoadError` with every precompiled gem (Linux and macOS): it looked for the extension
+  in the place where the source gem compiles it, not in the folder of the running Ruby
+  version. Only installs that compiled the source gem worked. A release is now published
+  only after each precompiled gem was installed and used on its own platform.
+
 ## [0.18.2] - 2026-12-27
 
 ### Fixed

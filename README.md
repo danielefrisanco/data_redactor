@@ -638,7 +638,11 @@ That's it — there is nothing extra to configure for precompiled binaries. Bund
 
 ### Supported precompiled targets
 
-Each precompiled gem ships compiled binaries for Ruby 3.1, 3.2, 3.3, and 3.4. Ruby 2.7 and 3.0 are supported and tested, but fall back to the source gem — bundler compiles the extension on install, so those need a C compiler.
+Each precompiled gem ships compiled binaries for Ruby 3.0 to 3.4 and 4.0. Ruby 2.7 is supported and tested, but falls back to the source gem — bundler compiles the extension on install, so it needs a C compiler.
+
+Up to 0.18.2 the precompiled gems raised `LoadError` on `require`. If you can't upgrade, use the source gem: `gem "data_redactor", force_ruby_platform: true`.
+
+Ruby 3.0 on Alpine comes with a RubyGems that installs the glibc gem there, which doesn't load. Update it first: `gem update --system 3.5.23`.
 
 | Platform | Targets |
 |---|---|
