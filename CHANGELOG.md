@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.3] - 2026-12-27
+
 ### Fixed
 - **The precompiled gems load.** Since 0.7.2, `require "data_redactor"` raised
   `LoadError` with every precompiled gem (Linux and macOS): it looked for the extension
@@ -597,7 +599,8 @@ features as 0.7.1 plus the pipeline fix.
 - `DataRedactor.redact(text)` module function returning the input with every match replaced by `[REDACTED]`.
 - RSpec suite with one example per pattern.
 
-[Unreleased]: https://github.com/danielefrisanco/data_redactor/compare/v0.18.2...HEAD
+[Unreleased]: https://github.com/danielefrisanco/data_redactor/compare/v0.18.3...HEAD
+[0.18.3]: https://github.com/danielefrisanco/data_redactor/compare/v0.18.2...v0.18.3
 [0.18.2]: https://github.com/danielefrisanco/data_redactor/compare/v0.18.1...v0.18.2
 [0.18.1]: https://github.com/danielefrisanco/data_redactor/compare/v0.18.0...v0.18.1
 [0.18.0]: https://github.com/danielefrisanco/data_redactor/compare/v0.17.0...v0.18.0
