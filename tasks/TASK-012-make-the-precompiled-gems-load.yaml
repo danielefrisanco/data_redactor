@@ -38,3 +38,7 @@ notes:
     560 examples pass. Not tried yet: the ARM and macOS gems and the check-native job, which need a dry
     run of release-binaries.yml on GitHub (publish=false). NEXT: user pushes the branch, dry run, review,
     PR.'
+- at: 2026-12-27 14:44
+  text: 'Dry run of release-binaries.yml on GitHub (run 52117245398, commit 8e940da, publish=false): all
+    7 gems build, and all six check-native jobs pass: x86_64 and aarch64 Linux, glibc and musl, on every
+    Ruby version listed, arm64 and x86_64 macOS on Ruby 3.4. The publish job was skipped.'
