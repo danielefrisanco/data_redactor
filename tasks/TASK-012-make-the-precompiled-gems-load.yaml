@@ -52,3 +52,11 @@ notes:
     a spec. The workflow header names the refs that can''t be published again. Repeated on the new code:
     561 examples pass; rebuilt gems pass on glibc 3.0 to 4.0 and Alpine 3.1 to 4.0; a source gem built
     from the branch compiles, installs and redacts on Ruby 2.7, 3.0 and 4.0.'
+- at: 2026-12-27 14:49
+  text: 'handoff: DONE: precompiled gems load (lib/data_redactor.rb picks the folder of the running Ruby),
+    specs, install-and-use checks in ci.yml and release-binaries.yml, README, CHANGELOG. First review
+    FAIL, all three findings fixed in f5496d9 and ade33b4; 561 examples and the rebuilt x86_64 gems pass.
+    | NEXT: 1) second review: it was still running at the handoff, so run it again if there is no verdict
+    here, 2) complete the task, 3) user pushes, PR, CI, merge, 4) release 0.18.3 with rs-release. | BLOCKERS/QUESTIONS:
+    none. The ARM and macOS dry run was on 8e940da, before the loader changed; the release workflow repeats
+    that check before publishing. A new dry run before the merge is optional.'
