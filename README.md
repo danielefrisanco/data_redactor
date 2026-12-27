@@ -640,7 +640,7 @@ That's it — there is nothing extra to configure for precompiled binaries. Bund
 
 Each precompiled gem ships compiled binaries for Ruby 3.0 to 3.4 and 4.0. Ruby 2.7 is supported and tested, but falls back to the source gem — bundler compiles the extension on install, so it needs a C compiler.
 
-Up to 0.18.2 the precompiled gems raised `LoadError` on `require`. If you can't upgrade, use the source gem: `gem "data_redactor", force_ruby_platform: true`.
+Up to 0.18.2 the precompiled gems raised `LoadError` on `require`. If you can't upgrade, use the source gem: `gem "data_redactor", force_ruby_platform: true` (Bundler 2.3.18 or newer) or `gem install data_redactor --platform ruby`.
 
 Ruby 3.0 on Alpine comes with a RubyGems that installs the glibc gem there, which doesn't load. Update it first: `gem update --system 3.5.23`.
 

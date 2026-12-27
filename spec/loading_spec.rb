@@ -45,6 +45,18 @@ RSpec.describe "loading the extension" do
     end
   end
 
+  it "reports why the extension of this Ruby can't be loaded, instead of trying another" do
+    broken = File.join(@lib, "data_redactor", ruby_minor, extension)
+    FileUtils.mkdir_p(File.dirname(broken))
+    File.write(broken, "not a library")
+    FileUtils.cp(File.join(source, "data_redactor", extension), File.join(@lib, "data_redactor"))
+
+    output, status = load_gem(@lib)
+
+    expect(status).not_to be_success
+    expect(output).to match(/#{Regexp.escape(broken)}.*LoadError/)
+  end
+
   it "raises LoadError when there is no extension for this Ruby" do
     output, status = load_gem(@lib)
 

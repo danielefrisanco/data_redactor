@@ -1,11 +1,11 @@
 require "set"
 require "json"
 require_relative "data_redactor/version"
-begin
-  # A precompiled gem has one extension per Ruby version, in data_redactor/3.4/ and so on.
+# A precompiled gem has one extension per Ruby version, in data_redactor/3.4/ and so on.
+# Compiled on install, or by rake compile, there is one, in data_redactor/.
+if File.directory?(File.expand_path("data_redactor/#{RUBY_VERSION[/\d+\.\d+/]}", __dir__))
   require_relative "data_redactor/#{RUBY_VERSION[/\d+\.\d+/]}/data_redactor"
-rescue LoadError
-  # Compiled on install, or by rake compile.
+else
   require_relative "data_redactor/data_redactor"
 end
 require_relative "data_redactor/name_pattern"
