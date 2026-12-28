@@ -1,7 +1,7 @@
 id: TASK-013
 title: Stop the Railtie breaking requests on Rails tagged logging
 type: fix
-status: in_progress
+status: review
 priority: critical
 created: '2026-12-28'
 updated: '2026-12-28'
@@ -33,3 +33,12 @@ notes:
     asking the user; the alternative (a forwarding wrapper) printed tags twice. Two follow-ups with no
     task are in TODO.md: hand-set Integrations::Logger on a tagged logger, and request IDs redacted in
     tags.'
+- at: 2026-12-28 12:51
+  text: 'REVIEW: FAIL — c191119 prints in clear on Rails 7.1 with a lambda log_formatter (Rails.logger.formatter,
+    rails server console sink, TaggedLogging.new(Rails.logger)). Reproduced; the earlier commit 5bcef60
+    redacts all three. Proposed: revert c191119 and record the lambda limitation in TODO.md. Waiting for
+    the user''s choice.'
+- at: 2026-12-28 13:01
+  text: 'c191119 undone at the user''s choice; lib and spec are identical to 5bcef60. bundle exec rake
+    569 examples, 0 failures; Railtie specs and leak probe clean on Rails 7.0, 7.1, 7.2. The lambda limit
+    is in TODO.md. Not done: the current diff has not been reviewed again.'
