@@ -1,11 +1,11 @@
 id: TASK-013
 title: Stop the Railtie breaking requests on Rails tagged logging
 type: fix
-status: todo
+status: in_progress
 priority: critical
 created: '2026-12-28'
 updated: '2026-12-28'
-branch: null
+branch: fix/013-stop-the-railtie-breaking-requests-on-ra
 depends_on: []
 context: 'Found in the 2026-12-28 Ruby-layer bug search (TODO.md, ''Bugs found 2026-12-28''); reproduced
   on 0.18.3 with Ruby 3.1 unless said otherwise. Railtie.wrap_logger (lib/data_redactor/railtie.rb:75-89)
@@ -20,4 +20,6 @@ acceptance_criteria:
 - A spec boots an app with a tagged logger and sends a request; it fails without the fix
 - bundle exec rake passes, and CHANGELOG.md has an entry under [Unreleased]
 plan: []
-notes: []
+notes:
+- at: 2026-12-28 12:28
+  text: started on fix/013-stop-the-railtie-breaking-requests-on-ra
