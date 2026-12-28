@@ -1,0 +1,19 @@
+id: TASK-026
+title: Stop add_pattern rejecting a valid bracket expression
+type: fix
+status: todo
+priority: low
+created: '2026-12-28'
+updated: '2026-12-28'
+branch: null
+depends_on: []
+context: Found in the 2026-12-28 Ruby-layer bug search (TODO.md, 'Bugs found 2026-12-28'); reproduced
+  on 0.18.3 with Ruby 3.1 unless said otherwise. RUBY_ONLY_SYNTAX_RE (lib/data_redactor.rb:80) rejects
+  the valid POSIX ERE a[*?]b as Ruby-only syntax, because it sees *? inside the bracket expression.
+acceptance_criteria:
+- add_pattern accepts a[*?]b and the pattern redacts a*b and a?b
+- Non-greedy quantifiers such as a+? are still rejected
+- 'A spec reproduces the failure: it fails without the fix and passes with it'
+- bundle exec rake passes, and CHANGELOG.md has an entry under [Unreleased]
+plan: []
+notes: []

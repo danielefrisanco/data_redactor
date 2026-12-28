@@ -1,0 +1,21 @@
+id: TASK-023
+title: Redact whole Stripe keys longer than 24 characters
+type: fix
+status: todo
+priority: medium
+created: '2026-12-28'
+updated: '2026-12-28'
+branch: null
+depends_on: []
+context: 'Found in the 2026-12-28 Ruby-layer bug search (TODO.md, ''Bugs found 2026-12-28''); reproduced
+  on 0.18.3 with Ruby 3.1 unless said otherwise. The stripe_secret_key pattern (ext/data_redactor/patterns.c:462)
+  expects exactly 24 characters after sk_live_. With 25 to 39, up to 15 characters stay visible. From
+  40 the base64 pattern covers the rest, unless only: or except: leaves it out. No official fixed key
+  length found. Keep the upper bound at or below 255 (POSIX RE_DUP_MAX, needed for musl).'
+acceptance_criteria:
+- 'sk_live_ followed by 24 to 99 characters is redacted whole, with all patterns and with only: [''stripe_secret_key'']'
+- sk_live_ followed by fewer than 24 characters is not matched
+- 'A spec reproduces the failure: it fails without the fix and passes with it'
+- bundle exec rake passes, and CHANGELOG.md has an entry under [Unreleased]
+plan: []
+notes: []

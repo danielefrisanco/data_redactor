@@ -1,0 +1,23 @@
+id: TASK-017
+title: Handle binary, streaming and gzip bodies in the Rack middleware
+type: fix
+status: todo
+priority: medium
+created: '2026-12-28'
+updated: '2026-12-28'
+branch: null
+depends_on: []
+context: 'Found in the 2026-12-28 Ruby-layer bug search (TODO.md, ''Bugs found 2026-12-28''); reproduced
+  on 0.18.3 with Ruby 3.1 unless said otherwise. Integrations::Rack#wrap_body (lib/data_redactor/integrations/rack.rb:129-140):
+  a body mixing non-ASCII UTF-8 and binary chunks raises Encoding::CompatibilityError; a Rack 3 streaming
+  body that only responds to call raises NoMethodError; a gzip body with an AWS key in it passes through
+  unredacted. From reading the code, not tried: the whole body is buffered first, so an endless stream
+  would never be sent.'
+acceptance_criteria:
+- A body mixing non-ASCII UTF-8 and binary chunks is returned without an encoding error
+- A Rack 3 streaming body is returned without NoMethodError
+- A token in a gzip body is either redacted, or the class docs and README say gzip is not covered
+- A spec covers each of the three bodies
+- bundle exec rake passes, and CHANGELOG.md has an entry under [Unreleased]
+plan: []
+notes: []

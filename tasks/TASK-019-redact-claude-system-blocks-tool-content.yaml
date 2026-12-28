@@ -1,0 +1,23 @@
+id: TASK-019
+title: Redact Claude system blocks, tool content and OpenAI tool arguments
+type: fix
+status: todo
+priority: high
+created: '2026-12-28'
+updated: '2026-12-28'
+branch: null
+depends_on: []
+context: 'Found in the 2026-12-28 Ruby-layer bug search (TODO.md, ''Bugs found 2026-12-28''); reproduced
+  on 0.18.3 with Ruby 3.1 unless said otherwise. The adapters only redact text fields, so these are sent
+  as they are: Claude system: given as an array of blocks, tool_result content, tool_use input, and OpenAI
+  tool_calls[].function.arguments. All four reproduced. The docs say only text fields are redacted, but
+  nothing warns at run time. Digit patterns can match ids, so ids must survive.'
+acceptance_criteria:
+- 'Claude system: as an array of blocks is redacted'
+- tool_result content, as a String or as blocks, and tool_use input are redacted
+- OpenAI tool_calls[].function.arguments is redacted and is still valid JSON
+- Tool call ids are unchanged and the caller's input is not mutated
+- 'A spec reproduces the failure: it fails without the fix and passes with it'
+- bundle exec rake passes, and CHANGELOG.md has an entry under [Unreleased]
+plan: []
+notes: []

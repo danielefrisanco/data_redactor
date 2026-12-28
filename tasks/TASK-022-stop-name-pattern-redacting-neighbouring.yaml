@@ -1,0 +1,25 @@
+id: TASK-022
+title: Stop name_pattern redacting neighbouring characters and words
+type: fix
+status: todo
+priority: medium
+created: '2026-12-28'
+updated: '2026-12-28'
+branch: null
+depends_on: []
+context: 'Found in the 2026-12-28 Ruby-layer bug search (TODO.md, ''Bugs found 2026-12-28''); reproduced
+  on 0.18.3 with Ruby 3.1 unless said otherwise. lib/data_redactor/name_pattern.rb:93 and 127. The pattern''s
+  own boundary groups are part of the match, so spaces, commas and line breaks are replaced too: ''hello
+  Mario Rossi, bye'' becomes ''hello[REDACTED] bye''. Initials ignore case: ''Mr. Smith'' matches Mario
+  Rossi, and a pattern for Amy Stone redacts the word ''as''. Open question: whether lower-case initials
+  should still match.'
+acceptance_criteria:
+- '''hello Mario Rossi, bye'' becomes ''hello [REDACTED], bye'''
+- Line breaks around and between names are kept
+- A Mario Rossi pattern leaves 'Dear Mr. Smith' unchanged, and an Amy Stone pattern leaves 'as soon as
+  possible' unchanged
+- M. Rossi, Mario R. and M.R. are still redacted
+- 'A spec reproduces the failure: it fails without the fix and passes with it'
+- bundle exec rake passes, and CHANGELOG.md has an entry under [Unreleased]
+plan: []
+notes: []

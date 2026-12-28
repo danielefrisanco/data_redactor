@@ -1,0 +1,20 @@
+id: TASK-025
+title: Handle a group after an escaped backslash in boundary patterns
+type: fix
+status: todo
+priority: low
+created: '2026-12-28'
+updated: '2026-12-28'
+branch: null
+depends_on: []
+context: 'Found in the 2026-12-28 Ruby-layer bug search (TODO.md, ''Bugs found 2026-12-28''); reproduced
+  on 0.18.3 with Ruby 3.1 unless said otherwise. CAPTURE_GROUP_RE (lib/data_redactor.rb:76) treats any
+  ''('' preceded by a backslash as escaped. add_pattern with boundary: true accepts the source ID\\(abc|def)ZZ,
+  whose backslash is itself escaped, and the extra group then makes it redact only part of the match.'
+acceptance_criteria:
+- 'add_pattern with boundary: true and the source ID\\(abc|def)ZZ either raises InvalidPatternError or
+  redacts the whole match'
+- 'A spec reproduces the failure: it fails without the fix and passes with it'
+- bundle exec rake passes, and CHANGELOG.md has an entry under [Unreleased]
+plan: []
+notes: []

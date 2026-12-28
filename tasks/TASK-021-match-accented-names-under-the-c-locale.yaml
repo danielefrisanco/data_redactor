@@ -1,0 +1,20 @@
+id: TASK-021
+title: Match accented names under the C locale in name_pattern
+type: fix
+status: todo
+priority: high
+created: '2026-12-28'
+updated: '2026-12-28'
+branch: null
+depends_on: []
+context: 'Found in the 2026-12-28 Ruby-layer bug search (TODO.md, ''Bugs found 2026-12-28''); reproduced
+  on 0.18.3 with Ruby 3.1 unless said otherwise. With LANG and LC_ALL unset or C, a name_pattern for Jose
+  Garcia leaves ''José García'' in clear; under a UTF-8 locale it is redacted. Likely cause, not checked:
+  custom patterns run on glibc regexec, which then reads the multibyte bracket expressions byte by byte.'
+acceptance_criteria:
+- With LANG and LC_ALL unset or C, a name pattern for Jose Garcia redacts 'José García'
+- The same input is still redacted under a UTF-8 locale
+- A spec runs the check in a child process with the C locale
+- bundle exec rake passes, and CHANGELOG.md has an entry under [Unreleased]
+plan: []
+notes: []

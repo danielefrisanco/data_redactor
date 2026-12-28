@@ -1,0 +1,22 @@
+id: TASK-014
+title: Apply Railtie options set in config/initializers
+type: fix
+status: todo
+priority: high
+created: '2026-12-28'
+updated: '2026-12-28'
+branch: null
+depends_on: []
+context: 'Found in the 2026-12-28 Ruby-layer bug search (TODO.md, ''Bugs found 2026-12-28''); reproduced
+  on 0.18.3 with Ruby 3.1 unless said otherwise. Both Railtie initializers (lib/data_redactor/railtie.rb:49-66)
+  read config.data_redactor before the app''s config/initializers files run. The README says to tune the
+  Railtie in config/initializers/data_redactor.rb. Reproduced on Rails 7.0.10 and 7.2.4: logger = false
+  and only: set there had no effect. Options set in config/application.rb work.'
+acceptance_criteria:
+- logger, filter_parameters, only, except and placeholder set in config/initializers/data_redactor.rb
+  take effect
+- The same options set in config/application.rb still work
+- A spec writes the initializer file, boots the app and checks the effect
+- bundle exec rake passes, and CHANGELOG.md has an entry under [Unreleased]
+plan: []
+notes: []

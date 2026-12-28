@@ -1,0 +1,23 @@
+id: TASK-015
+title: Let the app read its own request headers behind the Rack middleware
+type: fix
+status: todo
+priority: high
+created: '2026-12-28'
+updated: '2026-12-28'
+branch: null
+depends_on: []
+context: 'Found in the 2026-12-28 Ruby-layer bug search (TODO.md, ''Bugs found 2026-12-28''); reproduced
+  on 0.18.3 with Ruby 3.1 unless said otherwise. With :headers on, which is the default, Integrations::Rack
+  (lib/data_redactor/integrations/rack.rb:86 and 101-106) redacts Authorization, Cookie, X-Api-Key and
+  the other sensitive headers in env before calling the app, so authentication fails. The spec ''redacts
+  sensitive request headers in the env hash'' asserts this, for the sake of downstream loggers, but the
+  app is downstream too. Open design question: how, or whether, loggers still get redacted request headers.
+  This changes behaviour, so check the version bump.'
+acceptance_criteria:
+- With default options the app receives Authorization, Cookie and X-Api-Key exactly as sent
+- The spec that asserts env redaction is updated, and a new spec covers the app seeing the headers
+- README and CHANGELOG say what happens to request headers now
+- bundle exec rake passes, and CHANGELOG.md has an entry under [Unreleased]
+plan: []
+notes: []

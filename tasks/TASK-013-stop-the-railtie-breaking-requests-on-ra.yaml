@@ -1,0 +1,23 @@
+id: TASK-013
+title: Stop the Railtie breaking requests on Rails tagged logging
+type: fix
+status: todo
+priority: critical
+created: '2026-12-28'
+updated: '2026-12-28'
+branch: null
+depends_on: []
+context: 'Found in the 2026-12-28 Ruby-layer bug search (TODO.md, ''Bugs found 2026-12-28''); reproduced
+  on 0.18.3 with Ruby 3.1 unless said otherwise. Railtie.wrap_logger (lib/data_redactor/railtie.rb:75-89)
+  replaces the formatter of a TaggedLogging logger, Rails'' default, with Integrations::Logger, which
+  has no tagged, push_tags, pop_tags or clear_tags!. A booted app with the Railtie raises NoMethodError
+  on GET: ''tagged'' on Rails 7.0.10, ''push_tags'' on 7.2.4, with or without config.log_tags. The specs
+  use a plain ::Logger and never send a request. Workaround today: config.data_redactor.logger = false
+  in config/application.rb, which turns log redaction off. The Railtie shipped in 0.18.0.'
+acceptance_criteria:
+- With Rails' tagged logger, a GET request returns its response, with and without config.log_tags
+- Rails.logger.tagged('x') { } works, the tag appears in the line, and the line is still redacted
+- A spec boots an app with a tagged logger and sends a request; it fails without the fix
+- bundle exec rake passes, and CHANGELOG.md has an entry under [Unreleased]
+plan: []
+notes: []

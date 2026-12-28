@@ -1,0 +1,23 @@
+id: TASK-018
+title: Redact SDK response objects in the LLM adapters
+type: fix
+status: todo
+priority: high
+created: '2026-12-28'
+updated: '2026-12-28'
+branch: null
+depends_on: []
+context: 'Found in the 2026-12-28 Ruby-layer bug search (TODO.md, ''Bugs found 2026-12-28''); reproduced
+  on 0.18.3 with Ruby 3.1 unless said otherwise. redact_response in lib/data_redactor/integrations/claude.rb:86-87
+  and openai.rb:81-82 returns anything that is not a Hash unchanged. The anthropic gem returns Anthropic::Models::Message,
+  a BaseModel with to_h (checked in its source), and the Claude class''s own example logs that result.
+  A Hash response holding SDK block objects also comes back unredacted. Both reproduced with stand-in
+  objects. Not checked: what the openai gem returns.'
+acceptance_criteria:
+- 'Neither redact_response returns an unredacted SDK object: it returns a redacted result or raises'
+- The same holds for a Hash response that holds SDK block objects
+- The documented examples no longer log unredacted text
+- Specs cover both shapes with stand-in objects
+- bundle exec rake passes, and CHANGELOG.md has an entry under [Unreleased]
+plan: []
+notes: []
