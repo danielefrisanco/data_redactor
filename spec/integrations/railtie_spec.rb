@@ -82,6 +82,22 @@ RSpec.describe DataRedactor::Railtie do
     app.call(Rack::MockRequest.env_for(path)).first
   end
 
+  # A proc or method can be run without +call+.
+  def run_every_way(formatter)
+    args = ["INFO", Time.now, nil, "mail alice@example.com"]
+    lines = [
+      formatter.call(*args), formatter[*args], formatter.===(*args), run_as_block(*args, &formatter),
+      (formatter >> ->(line) { line }).call(*args), (->(line) { line } << formatter).call(*args),
+      formatter.curry[args[0]][args[1]][args[2]][args[3]]
+    ]
+    lines << formatter.yield(*args) if formatter.respond_to?(:yield)
+    lines
+  end
+
+  def run_as_block(*args)
+    yield(*args)
+  end
+
   describe "logger wiring" do
     it "adds redaction to the existing formatter" do
       io = StringIO.new
@@ -169,6 +185,12 @@ RSpec.describe DataRedactor::Railtie do
 
       expect(io.string).to include("OWN [job] mail [REDACTED]")
     end
+
+    it "redacts however a lambda formatter is run" do
+      boot(io, tagged: true, formatter: ->(_severity, _time, _progname, msg) { "#{msg}\n" })
+
+      expect(run_every_way(formatter_for(::Rails.logger))).to all(eq("mail [REDACTED]\n"))
+    end
   end
 
   describe "formatter shapes" do
@@ -186,10 +208,30 @@ RSpec.describe DataRedactor::Railtie do
     end
 
     it "redacts with a frozen formatter" do
-      boot(io, formatter: ->(_severity, _time, _progname, msg) { "#{msg}\n" }.freeze)
+      formatter = Object.new
+      def formatter.call(_severity, _time, _progname, msg)
+        "#{msg}\n"
+      end
+      boot(io, formatter: formatter.freeze)
       ::Rails.logger.info("mail alice@example.com")
 
       expect(io.string).to include("mail [REDACTED]")
+    end
+
+    it "redacts however a lambda formatter is run" do
+      boot(io, formatter: ->(_severity, _time, _progname, msg) { "#{msg}\n" }.freeze)
+
+      expect(run_every_way(formatter_for(::Rails.logger))).to all(eq("mail [REDACTED]\n"))
+    end
+
+    it "redacts however a method formatter is run" do
+      formatter = Object.new
+      def formatter.line(_severity, _time, _progname, msg)
+        "#{msg}\n"
+      end
+      boot(io, formatter: formatter.method(:line))
+
+      expect(run_every_way(formatter_for(::Rails.logger))).to all(eq("mail [REDACTED]\n"))
     end
   end
 

@@ -77,8 +77,8 @@ module DataRedactor
       end
 
       # Rails 7.0 copies the formatter with +dup+ for +logger.tagged("x")+
-      # without a block. +dup+ leaves this module behind, and on a lambda the
-      # instance variable too.
+      # without a block, and +dup+ leaves this module behind. The options are set
+      # again in case the formatter's own +dup+ builds a new object.
       #
       # @return [Object] the copy, redacting like the original
       def dup
@@ -88,6 +88,11 @@ module DataRedactor
         copy
       end
     end
+
+    # Marks a formatter made by +redacting_lambda+.
+    #
+    # @api private
+    module RedactingLambda; end
 
     # A BroadcastLogger writes to each of its sinks directly, so a formatter set
     # on the broadcast itself never runs — each sink has to be wrapped instead.
@@ -107,20 +112,42 @@ module DataRedactor
       return unless logger.respond_to?(:formatter) && logger.respond_to?(:formatter=)
 
       formatter = logger.formatter || ::Logger::Formatter.new
-      return if formatter.is_a?(Integrations::Logger)
+      return if formatter.is_a?(Integrations::Logger) || formatter.is_a?(RedactingLambda)
+
+      logger.formatter = redacting_formatter(formatter, options)
+    end
+
+    # @return [#call] what the logger should format with from now on
+    # @api private
+    def self.redacting_formatter(formatter, options)
+      # A proc or method can be run without +call+ (+[]+, +===+, +>>+, a block),
+      # which nothing added to the object would see.
+      return redacting_lambda(formatter, options) if formatter.is_a?(Proc) || formatter.is_a?(Method)
 
       # A frozen formatter can't be added to, so it gets a wrapper. It can't be a
       # tagged logger's either: Rails extends that one.
-      if formatter.frozen?
-        logger.formatter = Integrations::Logger.new(inner: formatter, **options)
-        return
-      end
+      return Integrations::Logger.new(inner: formatter, **options) if formatter.frozen?
 
       # prepend, not extend: a +call+ defined on the object itself sits above an
       # extended module and would skip redaction.
       formatter.singleton_class.prepend(RedactingFormatter)
       formatter.instance_variable_set(:@data_redactor_options, options)
-      logger.formatter = formatter
+      formatter
+    end
+
+    # A new lambda with the redaction in its body, so every way of running it
+    # redacts. Tagged logging's methods are added again if +original+ had them.
+    #
+    # @return [Proc]
+    # @api private
+    def self.redacting_lambda(original, options)
+      redacting = lambda do |severity, time, progname, msg|
+        DataRedactor.redact(original.call(severity, time, progname, msg).to_s, **options)
+      end
+      if defined?(::ActiveSupport::TaggedLogging) && original.is_a?(::ActiveSupport::TaggedLogging::Formatter)
+        redacting.extend(::ActiveSupport::TaggedLogging::Formatter)
+      end
+      redacting.extend(RedactingLambda)
     end
   end
 end

@@ -13,7 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `NoMethodError` (`tagged` / `push_tags`). The Railtie now adds redaction to the
   formatter the logger already has instead of putting a wrapper object in its
   place. Tags are redacted with the rest of the line, so a request-id tag, being a
-  UUID, shows as `[REDACTED]`.
+  UUID, shows as `[REDACTED]`. `Rails.logger.formatter` is therefore no longer a
+  `DataRedactor::Integrations::Logger` (unless it is frozen), and another logger
+  sharing that formatter object is redacted too. A lambda or method formatter is
+  replaced by a new lambda that redacts however it is run.
 
 ## [0.18.3] - 2026-12-27
 

@@ -593,7 +593,7 @@ TASK-014 to TASK-027, one per bug, except where an entry says it has no task.
 - **`Integrations::Logger` set by hand breaks tagged logging** (no task yet; found
   while fixing the same crash in the Railtie, TASK-013). `logger.formatter =
   Integrations::Logger.new(inner: logger.formatter)` on a `TaggedLogging` logger,
-  the README's recipe for wrapping a formatter, raises `NoMethodError` on
+  the recipe in `integrations/logger.rb`'s docs, raises `NoMethodError` on
   `tagged`. A wrapper forwarding the tag methods prints the outer tag twice.
 - **Rails request IDs are redacted in log tags** (no task yet). With the
   production default `log_tags = [:request_id]` every line starts `[[REDACTED]]`,
