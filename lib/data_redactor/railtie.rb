@@ -7,8 +7,9 @@ require "data_redactor/integrations/rails"
 
 module DataRedactor
   # Rails wiring for data_redactor. Requiring this file installs a Railtie that
-  # wraps the Rails logger's formatter and appends a `filter_parameters` entry,
-  # so an app gets redaction without writing either integration by hand.
+  # adds redaction to the Rails logger's formatter and appends a
+  # `filter_parameters` entry, so an app gets redaction without writing either
+  # integration by hand.
   #
   # Rails is never a runtime dependency of the gem: this file is only loaded
   # when the application requires it, following the same opt-in pattern as
@@ -55,14 +56,37 @@ module DataRedactor
       ]
     end
 
-    # Runs after `initialize_logger` so we wrap whatever formatter the app
-    # ended up with (Rails' own, lograge, a JSON formatter) rather than
-    # replacing it.
+    # Runs after `initialize_logger` so redaction is added to whatever formatter
+    # the app ended up with (Rails' own, lograge, a JSON formatter).
     initializer "data_redactor.logger", after: :initialize_logger do |app|
       options = app.config.data_redactor
       next unless options.logger
 
       Railtie.wrap_logger(::Rails.logger, Railtie.redaction_options(options))
+    end
+
+    # Redaction added to the formatter a logger already has. A wrapper object in
+    # its place would lose everything else the formatter answers to, and Rails'
+    # tagged logging calls +tagged+ and +push_tags+ on it.
+    #
+    # @api private
+    module RedactingFormatter
+      # @return [String] the formatted line, redacted
+      def call(severity, time, progname, msg)
+        DataRedactor.redact(super.to_s, **@data_redactor_options)
+      end
+
+      # Rails 7.0 copies the formatter with +dup+ for +logger.tagged("x")+
+      # without a block. +dup+ leaves this module behind, and on a lambda the
+      # instance variable too.
+      #
+      # @return [Object] the copy, redacting like the original
+      def dup
+        copy = super
+        copy.singleton_class.prepend(RedactingFormatter)
+        copy.instance_variable_set(:@data_redactor_options, @data_redactor_options)
+        copy
+      end
     end
 
     # A BroadcastLogger writes to each of its sinks directly, so a formatter set
@@ -82,10 +106,21 @@ module DataRedactor
 
       return unless logger.respond_to?(:formatter) && logger.respond_to?(:formatter=)
 
-      inner = logger.formatter || ::Logger::Formatter.new
-      return if inner.is_a?(Integrations::Logger)
+      formatter = logger.formatter || ::Logger::Formatter.new
+      return if formatter.is_a?(Integrations::Logger)
 
-      logger.formatter = Integrations::Logger.new(inner: inner, **options)
+      # A frozen formatter can't be added to, so it gets a wrapper. It can't be a
+      # tagged logger's either: Rails extends that one.
+      if formatter.frozen?
+        logger.formatter = Integrations::Logger.new(inner: formatter, **options)
+        return
+      end
+
+      # prepend, not extend: a +call+ defined on the object itself sits above an
+      # extended module and would skip redaction.
+      formatter.singleton_class.prepend(RedactingFormatter)
+      formatter.instance_variable_set(:@data_redactor_options, options)
+      logger.formatter = formatter
     end
   end
 end

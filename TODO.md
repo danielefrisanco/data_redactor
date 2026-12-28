@@ -586,17 +586,19 @@ decision is reversed (and note the reversal in CHANGELOG).
 Each was reproduced with a throwaway script on 0.18.3 and Ruby 3.1, unless the
 entry says otherwise. The C engine was not searched (TASK-011). The specs were
 green (561 examples) and catch none of these. Most serious first. Tracked as
-TASK-013 to TASK-027, one per bug.
+TASK-014 to TASK-027, one per bug, except where an entry says it has no task.
 
 ### Integrations: crashes and breakage
 
-- **The Railtie makes every request fail** (`railtie.rb:75-89`; the Railtie
-  shipped in 0.18.0). `wrap_logger` replaces the formatter of a `TaggedLogging`
-  logger, Rails' default, with one that has no `tagged` / `push_tags`. A `GET`
-  raises `NoMethodError` on Rails 7.0 and 7.2, with or without `config.log_tags`.
-  The specs use a plain `::Logger` and never send a request. Workaround:
-  `config.data_redactor.logger = false` in `config/application.rb`, which also
-  turns log redaction off.
+- **`Integrations::Logger` set by hand breaks tagged logging** (no task yet; found
+  while fixing the same crash in the Railtie, TASK-013). `logger.formatter =
+  Integrations::Logger.new(inner: logger.formatter)` on a `TaggedLogging` logger,
+  the README's recipe for wrapping a formatter, raises `NoMethodError` on
+  `tagged`. A wrapper forwarding the tag methods prints the outer tag twice.
+- **Rails request IDs are redacted in log tags** (no task yet). With the
+  production default `log_tags = [:request_id]` every line starts `[[REDACTED]]`,
+  so lines of one request can't be matched up. `except: ["uuid_v4"]` is not
+  enough: digit patterns still altered 762 of 20,000 UUIDs.
 - **The Railtie ignores `config/initializers/data_redactor.rb`**
   (`railtie.rb:49-66`), the way the README says to tune it. Both initializers
   read the options before the app's initializer files run: `logger = false` and
@@ -663,9 +665,8 @@ TASK-013 to TASK-027, one per bug.
   swap a redacted copy in with `payload.replace(redact_deep(payload, ...))`,
   which kept the history intact on 2.0.0.rc2.
 
-No bug in Rails turned up. Both Railtie failures above are ours: we replace a
-formatter that Rails extends, and we read our options before the app's
-initializers have run.
+No bug in Rails turned up. The Railtie failure above is ours: we read our options
+before the app's initializers have run.
 
 ### Minor
 
