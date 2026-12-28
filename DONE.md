@@ -502,13 +502,13 @@ rewrite needed.
   `singleton_class.prepend` rather than `extend`: an extended module sits below a
   `call` defined on the object and would skip redaction without a sound. Rails 7.0
   copies the formatter with `dup` for `tagged` without a block, which drops the
-  module, so the module overrides `dup`; the first version of the fix printed
-  secrets in clear there. A wrapper forwarding the tag methods was tried and
-  rejected, because it printed the outer tag twice. Frozen formatters still get
-  the wrapper. A proc or method is the exception to adding in place: `[]`, `===`,
-  `yield`, `>>`, `curry` and a block pass run it without `call` (review found the
-  first three), so it gets a new lambda with redaction in its body, extended with
-  `TaggedLogging::Formatter` if the original was.
+  module (and on a lambda the options too), so the module overrides `dup`; the
+  first version of the fix printed secrets in clear there. A wrapper forwarding
+  the tag methods was tried and rejected, because it printed the outer tag twice.
+  Frozen formatters still get the wrapper. Redaction sits on `call`, so a proc
+  run another way is not redacted. Giving procs a new lambda closed that but left
+  Rails 7.1's `Rails.logger` holding the old formatter, which leaked to the
+  console and the log file, so it was reverted. The limit is open in TODO.md.
 - **Distribution / QoL** — published to RubyGems (0.5.0, 2026-05-08); CI matrix
   Ruby 3.1–3.4 on Linux glibc + musl; OIDC trusted publisher; 100% YARD docs +
   GitHub Pages deploy; README thread-safety note + Shields.io badges; precompiled

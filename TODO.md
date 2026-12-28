@@ -590,6 +590,23 @@ TASK-014 to TASK-027, one per bug, except where an entry says it has no task.
 
 ### Integrations: crashes and breakage
 
+- **To fix: a lambda log formatter can be run without redaction** (no task yet;
+  found in the TASK-013 review). The Railtie adds redaction to `call`, so on a
+  proc formatter `[]`, `===`, `yield`, `>>`, `<<`, `curry` and a `yield`ed
+  `&formatter` print in clear. Ruby's Logger uses `call`, so normal log lines are
+  redacted. In 0.18.3 the wrapper raised an error on most of these instead. What
+  the first attempt (`c191119`, reverted) taught:
+  - Overriding methods one by one cannot cover a `yield`ed block, so redaction
+    has to be in the proc's body, which means a new object.
+  - On Rails 7.1 `Rails.logger`, a `BroadcastLogger`, holds the same formatter
+    object as its sink. Replacing only the sink's leaves `Rails.logger.formatter`
+    unredacted. It printed in clear when called directly, on the console sink
+    `rails server` adds, and in the log file after
+    `TaggedLogging.new(Rails.logger)`.
+  - Methods the app added to its lambda, and tags already pushed
+    (`current_tags`), have to survive the replacement.
+  - Specs must check `::Rails.logger.formatter`, not only
+    `broadcasts.first.formatter`, and must run a lambda formatter on 7.1.
 - **`Integrations::Logger` set by hand breaks tagged logging** (no task yet; found
   while fixing the same crash in the Railtie, TASK-013). `logger.formatter =
   Integrations::Logger.new(inner: logger.formatter)` on a `TaggedLogging` logger,
