@@ -23,3 +23,13 @@ plan: []
 notes:
 - at: 2026-12-28 12:28
   text: started on fix/013-stop-the-railtie-breaking-requests-on-ra
+- at: 2026-12-28 12:36
+  text: 'Done in e1d7f5d. The Railtie prepends redaction onto the formatter the logger already has, instead
+    of replacing it with a wrapper. Criteria: (1) GET returns 200 with and without log_tags: new specs,
+    plus a repro on the default logger on Rails 7.0.10 and 7.2.4. (2) tagged block: tag appears and the
+    line is redacted: new spec. (3) the request specs failed before the fix with NoMethodError push_tags.
+    (4) bundle exec rake 569 examples, 0 failures; CHANGELOG entry added. Railtie specs also pass on Rails
+    7.0, 7.1, 7.2, 8.0, 8.1. Not run locally: Ruby 2.7 and 3.0, left to CI. The approach was chosen without
+    asking the user; the alternative (a forwarding wrapper) printed tags twice. Two follow-ups with no
+    task are in TODO.md: hand-set Integrations::Logger on a tagged logger, and request IDs redacted in
+    tags.'
