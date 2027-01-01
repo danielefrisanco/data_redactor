@@ -586,7 +586,7 @@ decision is reversed (and note the reversal in CHANGELOG).
 Each was reproduced with a throwaway script on 0.18.3 and Ruby 3.1, unless the
 entry says otherwise. The C engine was not searched (TASK-011). The specs were
 green (561 examples) and catch none of these. Most serious first. Tracked as
-TASK-014 to TASK-027, one per bug, except where an entry says it has no task.
+TASK-014 to TASK-028, one per bug, except where an entry says it has no task.
 
 ### Integrations: crashes and breakage
 
@@ -699,3 +699,6 @@ before the app's initializers have run.
 - `add_pattern` rejects the valid ERE `a[*?]b` as Ruby-only syntax.
 - `redact_deep!` raises `FrozenError` on a frozen Hash even when it holds nothing
   to redact. `ruby_llm` tool schemas with frozen arrays did not trigger it.
+- With the Railtie, `TaggedLogging.new(Rails.logger)` raises `TypeError` when the
+  log formatter can't be copied, such as a `Singleton` (TASK-028, for later; since
+  TASK-013 on Rails 7.0 and 7.2, before it on 7.1). Rails alone raises it too.
