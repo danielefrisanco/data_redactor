@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.4] - 2027-01-01
+
 ### Fixed
 - **The Railtie no longer breaks requests on Rails' tagged logger.** Since 0.18.0,
   an app with `data_redactor/railtie` and a tagged logger, Rails' default, raised
@@ -616,7 +618,8 @@ features as 0.7.1 plus the pipeline fix.
 - `DataRedactor.redact(text)` module function returning the input with every match replaced by `[REDACTED]`.
 - RSpec suite with one example per pattern.
 
-[Unreleased]: https://github.com/danielefrisanco/data_redactor/compare/v0.18.3...HEAD
+[Unreleased]: https://github.com/danielefrisanco/data_redactor/compare/v0.18.4...HEAD
+[0.18.4]: https://github.com/danielefrisanco/data_redactor/compare/v0.18.3...v0.18.4
 [0.18.3]: https://github.com/danielefrisanco/data_redactor/compare/v0.18.2...v0.18.3
 [0.18.2]: https://github.com/danielefrisanco/data_redactor/compare/v0.18.1...v0.18.2
 [0.18.1]: https://github.com/danielefrisanco/data_redactor/compare/v0.18.0...v0.18.1

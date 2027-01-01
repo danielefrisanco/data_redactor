@@ -494,7 +494,7 @@ rewrite needed.
   `[]` (both are Enumerable methods, so `OrderedOptions`' reader returns a method
   result instead of nil), and the Railtie's `config.data_redactor` is one object
   shared by every app booted in a process, so multi-boot specs reset it in place.
-- **Railtie works with tagged logging (unreleased,
+- **Railtie works with tagged logging (0.18.4,
   `fix/013-stop-the-railtie-breaking-requests-on-ra`).** The wrapper described
   above had no `tagged` / `push_tags`, so requests raised on Rails' default tagged
   logger. The specs used a plain `::Logger` and never sent a request. The Railtie
