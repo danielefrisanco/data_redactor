@@ -607,6 +607,13 @@ TASK-014 to TASK-027, one per bug, except where an entry says it has no task.
     (`current_tags`), have to survive the replacement.
   - Specs must check `::Rails.logger.formatter`, not only
     `broadcasts.first.formatter`, and must run a lambda formatter on 7.1.
+- **To fix: on Rails 7.1 a frozen formatter is only redacted in the log file** (no
+  task yet; found in the second TASK-013 review, same on 0.18.3). A frozen object
+  can't be added to, so the sink gets a wrapper, but `Rails.logger`, the
+  `BroadcastLogger`, keeps the original. On 7.1.6 it prints in clear through
+  `Rails.logger.formatter.call`, a console sink set up as `rails server` does, and
+  the log file after `TaggedLogging.new(Rails.logger)`. Rails 7.0.10 and 7.2.4
+  redact all of these. Same cause as the lambda entry above.
 - **`Integrations::Logger` set by hand breaks tagged logging** (no task yet; found
   while fixing the same crash in the Railtie, TASK-013). `logger.formatter =
   Integrations::Logger.new(inner: logger.formatter)` on a `TaggedLogging` logger,
