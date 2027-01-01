@@ -1,10 +1,10 @@
 id: TASK-013
 title: Stop the Railtie breaking requests on Rails tagged logging
 type: fix
-status: review
+status: done
 priority: critical
 created: '2026-12-28'
-updated: '2026-12-28'
+updated: '2027-01-01'
 branch: fix/013-stop-the-railtie-breaking-requests-on-ra
 depends_on: []
 context: 'Found in the 2026-12-28 Ruby-layer bug search (TODO.md, ''Bugs found 2026-12-28''); reproduced
@@ -42,3 +42,11 @@ notes:
   text: 'c191119 undone at the user''s choice; lib and spec are identical to 5bcef60. bundle exec rake
     569 examples, 0 failures; Railtie specs and leak probe clean on Rails 7.0, 7.1, 7.2. The lambda limit
     is in TODO.md. Not done: the current diff has not been reviewed again.'
+- at: 2027-01-01 18:46
+  text: 'REVIEW: PASS — all four criteria met, no path prints in clear where main redacted (Rails 7.0.10,
+    7.1.6, 7.2.4). Its two documentation findings are fixed after the review (docs only).'
+- at: 2027-01-01 18:46
+  text: 'done — GET with and without log_tags, a tagged block and redaction are covered by specs that
+    fail on main''s railtie.rb (push_tags / tagged NoMethodError); 569 examples, 0 failures; CHANGELOG
+    entry under [Unreleased]. Not run: Ruby 2.7 and 3.0 (left to CI), a real rails server on 7.1 (its
+    console sink was simulated).'
