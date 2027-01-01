@@ -494,6 +494,21 @@ rewrite needed.
   `[]` (both are Enumerable methods, so `OrderedOptions`' reader returns a method
   result instead of nil), and the Railtie's `config.data_redactor` is one object
   shared by every app booted in a process, so multi-boot specs reset it in place.
+- **Railtie works with tagged logging (unreleased,
+  `fix/013-stop-the-railtie-breaking-requests-on-ra`).** The wrapper described
+  above had no `tagged` / `push_tags`, so requests raised on Rails' default tagged
+  logger. The specs used a plain `::Logger` and never sent a request. The Railtie
+  now adds redaction to the formatter object itself, with
+  `singleton_class.prepend` rather than `extend`: an extended module sits below a
+  `call` defined on the object and would skip redaction without a sound. Rails 7.0
+  copies the formatter with `dup` for `tagged` without a block, which drops the
+  module (and on a lambda the options too), so the module overrides `dup`; the
+  first version of the fix printed secrets in clear there. A wrapper forwarding
+  the tag methods was tried and rejected, because it printed the outer tag twice.
+  Frozen formatters still get the wrapper. Redaction sits on `call`, so a proc
+  run another way is not redacted. Giving procs a new lambda closed that but left
+  Rails 7.1's `Rails.logger` holding the old formatter, which leaked to the
+  console and the log file, so it was reverted. The limit is open in TODO.md.
 - **Distribution / QoL** — published to RubyGems (0.5.0, 2026-05-08); CI matrix
   Ruby 3.1–3.4 on Linux glibc + musl; OIDC trusted publisher; 100% YARD docs +
   GitHub Pages deploy; README thread-safety note + Shields.io badges; precompiled

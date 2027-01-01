@@ -1,0 +1,20 @@
+id: TASK-028
+title: Handle log formatters that can't be copied in the Railtie
+type: fix
+status: todo
+priority: low
+created: '2027-01-01'
+updated: '2027-01-01'
+branch: null
+depends_on: []
+context: 'For later, not now (user, 2027-01-01). Found in the second TASK-013 review and reproduced on
+  Ruby 3.1. With the Railtie, ActiveSupport::TaggedLogging.new(Rails.logger) raises TypeError when the
+  app''s log formatter can''t be copied, because Rails copies it and it is now the app''s own object instead
+  of our wrapper. Normal logging works. Singleton formatter: worked in 0.18.3 on Rails 7.0.10 and 7.2.4,
+  raises since TASK-013; on 7.1.6 it raised in 0.18.3 too. Method object as formatter: worked in 0.18.3
+  on 7.0.10, raises since TASK-013; on 7.1.6 it raised in 0.18.3 too; on 7.2.4 it works. Rails without
+  the gem raises the same error in every case where this branch does, so leaving it as it is and only
+  documenting it is a possible outcome. Decide that when refining.'
+acceptance_criteria: []
+plan: []
+notes: []

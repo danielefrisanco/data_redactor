@@ -1,0 +1,20 @@
+id: TASK-027
+title: Let redact_deep! pass over frozen containers with nothing to redact
+type: fix
+status: todo
+priority: low
+created: '2026-12-28'
+updated: '2026-12-28'
+branch: null
+depends_on: []
+context: 'Found in the 2026-12-28 Ruby-layer bug search (TODO.md, ''Bugs found 2026-12-28''); reproduced
+  on 0.18.3 with Ruby 3.1 unless said otherwise. _walk! (lib/data_redactor.rb:474-499) assigns every value
+  back, changed or not, so redact_deep!({a: {b: 1}.freeze}) raises FrozenError. ruby_llm 2.0.0.rc2 tool
+  schemas with frozen arrays did not trigger it.'
+acceptance_criteria:
+- 'redact_deep!({a: {b: 1}.freeze}) returns without raising'
+- A frozen container that holds text to redact is never returned with that text left in clear
+- 'A spec reproduces the failure: it fails without the fix and passes with it'
+- bundle exec rake passes, and CHANGELOG.md has an entry under [Unreleased]
+plan: []
+notes: []

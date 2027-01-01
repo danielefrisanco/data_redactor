@@ -386,12 +386,12 @@ end
 
 | Option | Default | Effect |
 | --- | --- | --- |
-| `logger` | `true` | Wrap the Rails logger's formatter |
+| `logger` | `true` | Redact what the Rails logger's formatter writes |
 | `filter_parameters` | `true` | Append a redacting `filter_parameters` entry |
 | `only` / `except` | `nil` | Forwarded to `DataRedactor.redact` |
 | `placeholder` | `"[REDACTED]"` | Forwarded to `DataRedactor.redact` |
 
-The logger initializer runs after Rails' own, so it **wraps** whatever formatter your app ended up with (lograge, a JSON formatter) rather than replacing it, and it descends into `ActiveSupport::BroadcastLogger` to wrap each sink. Rails stays a development dependency — the Railtie file is only loaded when you require it.
+The logger initializer runs after Rails' own, so it **adds redaction to** whatever formatter your app ended up with (lograge, a JSON formatter) rather than replacing it, which keeps tagged logging working, and it descends into `ActiveSupport::BroadcastLogger` to cover each sink. Tags are redacted with the rest of the line: a request-id tag is a UUID, so it shows as `[REDACTED]`. Two limits: a lambda formatter is redacted when run with `call`, as Ruby's Logger does, but not when run another way (`[]`, `yield`), and on Rails 7.1 a frozen formatter is redacted in the log file but not in the console output of `rails server`. Rails stays a development dependency — the Railtie file is only loaded when you require it.
 
 Prefer wiring the two surfaces by hand? Both are documented below.
 

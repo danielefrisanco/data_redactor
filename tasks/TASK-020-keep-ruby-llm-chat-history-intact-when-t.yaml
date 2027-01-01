@@ -1,0 +1,24 @@
+id: TASK-020
+title: Keep ruby_llm chat history intact when the hook redacts
+type: fix
+status: todo
+priority: medium
+created: '2026-12-28'
+updated: '2026-12-28'
+branch: null
+depends_on: []
+context: 'Found in the 2026-12-28 Ruby-layer bug search (TODO.md, ''Bugs found 2026-12-28''); reproduced
+  on 0.18.3 with Ruby 3.1 unless said otherwise. Cause is upstream: ruby_llm 2.0.0 to 2.1.1 passes the
+  live request payload to before_request hooks, and the Anthropic protocol puts the stored tool_call.arguments
+  Hash in it by reference, so redact_deep! rewrites the chat''s history. Reproduced on 2.0.0.rc2, also
+  with a plain hook and no data_redactor. ruby_llm 2.2.0 passes a deep copy (checked in its source), so
+  there is nothing to report upstream. The integration still accepts >= 2.0.0.pre. Options: require >=
+  2.2.0, or use payload.replace(redact_deep(payload, ...)), which kept the history intact on 2.0.0.rc2.'
+acceptance_criteria:
+- On every ruby_llm version the integration accepts, rendering a request leaves the stored tool call arguments
+  unchanged
+- The request that is sent is still redacted
+- A spec with a payload sharing a nested Hash with history covers it
+- bundle exec rake passes, and CHANGELOG.md has an entry under [Unreleased]
+plan: []
+notes: []

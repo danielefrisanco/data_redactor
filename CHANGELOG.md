@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **The Railtie no longer breaks requests on Rails' tagged logger.** Since 0.18.0,
+  an app with `data_redactor/railtie` and a tagged logger, Rails' default, raised
+  `NoMethodError` (`tagged` / `push_tags`). The Railtie now adds redaction to the
+  formatter the logger already has instead of putting a wrapper object in its
+  place. Tags are redacted with the rest of the line, so a request-id tag, being a
+  UUID, shows as `[REDACTED]`. The logger's formatter is therefore no longer
+  replaced by a `DataRedactor::Integrations::Logger` (unless it is frozen), and
+  another logger sharing that formatter object is redacted too. Known limit: a
+  lambda formatter is redacted when run with `call`, as Ruby's Logger does, but
+  not when run another way (`[]`, `yield`, `>>`, `curry`).
+- **Rails 7.1 no longer prints secrets in clear through `Rails.logger`'s own
+  formatter.** Since 0.18.0 the Railtie redacted the log file there, but not the
+  console output `rails server` adds, nor a logger made with
+  `ActiveSupport::TaggedLogging.new(Rails.logger)`. Known limit: with a frozen
+  formatter, Rails 7.1 still prints in clear on those paths.
+
 ## [0.18.3] - 2026-12-27
 
 ### Fixed

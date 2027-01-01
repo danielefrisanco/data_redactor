@@ -1,0 +1,22 @@
+id: TASK-024
+title: Return scan and custom_patterns strings in the right encoding
+type: fix
+status: todo
+priority: medium
+created: '2026-12-28'
+updated: '2026-12-28'
+branch: null
+depends_on: []
+context: 'Found in the 2026-12-28 Ruby-layer bug search (TODO.md, ''Bugs found 2026-12-28''); reproduced
+  on 0.18.3 with Ruby 3.1 unless said otherwise. scan returns :value and :name as ASCII-8BIT (ext/data_redactor/scan.c:23-24),
+  so for non-ASCII text the documented text.byteslice(start, length) == value is false. custom_patterns
+  does the same (custom_patterns.c:216-217), so a custom pattern with a non-ASCII name raises UnknownPatternError
+  when used in only: or except:.'
+acceptance_criteria:
+- For non-ASCII input, text.byteslice(m[:start], m[:length]) == m[:value]
+- 'A custom pattern with a non-ASCII name works in only: and except:'
+- custom_patterns returns a name and source equal to the registered ones
+- 'A spec reproduces the failure: it fails without the fix and passes with it'
+- bundle exec rake passes, and CHANGELOG.md has an entry under [Unreleased]
+plan: []
+notes: []

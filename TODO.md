@@ -578,3 +578,127 @@ decision is reversed (and note the reversal in CHANGELOG).
   Ruby wrapper validates, builds the bitmask, then calls `_redact(text, mask)`.
 - **Cost:** one extra Ruby call per redaction. Negligible vs the C work.
 - **Reversible?** Yes, but no reason to.
+
+---
+
+## Bugs found 2026-12-28 (Ruby layer search)
+
+Each was reproduced with a throwaway script on 0.18.3 and Ruby 3.1, unless the
+entry says otherwise. The C engine was not searched (TASK-011). The specs were
+green (561 examples) and catch none of these. Most serious first. Tracked as
+TASK-014 to TASK-028, one per bug, except where an entry says it has no task.
+
+### Integrations: crashes and breakage
+
+- **To fix: a lambda log formatter can be run without redaction** (no task yet;
+  found in the TASK-013 review). The Railtie adds redaction to `call`, so on a
+  proc formatter `[]`, `===`, `yield`, `>>`, `<<`, `curry` and a `yield`ed
+  `&formatter` print in clear. Ruby's Logger uses `call`, so normal log lines are
+  redacted. In 0.18.3 the wrapper raised an error on most of these instead. What
+  the first attempt (`c191119`, reverted) taught:
+  - Overriding methods one by one cannot cover a `yield`ed block, so redaction
+    has to be in the proc's body, which means a new object.
+  - On Rails 7.1 `Rails.logger`, a `BroadcastLogger`, holds the same formatter
+    object as its sink. Replacing only the sink's leaves `Rails.logger.formatter`
+    unredacted. It printed in clear when called directly, on the console sink
+    `rails server` adds, and in the log file after
+    `TaggedLogging.new(Rails.logger)`.
+  - Methods the app added to its lambda, and tags already pushed
+    (`current_tags`), have to survive the replacement.
+  - Specs must check `::Rails.logger.formatter`, not only
+    `broadcasts.first.formatter`, and must run a lambda formatter on 7.1.
+- **To fix: on Rails 7.1 a frozen formatter is only redacted in the log file** (no
+  task yet; found in the second TASK-013 review, same on 0.18.3). A frozen object
+  can't be added to, so the sink gets a wrapper, but `Rails.logger`, the
+  `BroadcastLogger`, keeps the original. On 7.1.6 it prints in clear through
+  `Rails.logger.formatter.call`, a console sink set up as `rails server` does, and
+  the log file after `TaggedLogging.new(Rails.logger)`. Rails 7.0.10 and 7.2.4
+  redact all of these. Same cause as the lambda entry above.
+- **`Integrations::Logger` set by hand breaks tagged logging** (no task yet; found
+  while fixing the same crash in the Railtie, TASK-013). `logger.formatter =
+  Integrations::Logger.new(inner: logger.formatter)` on a `TaggedLogging` logger,
+  the recipe in `integrations/logger.rb`'s docs, raises `NoMethodError` on
+  `tagged`. A wrapper forwarding the tag methods prints the outer tag twice.
+- **Rails request IDs are redacted in log tags** (no task yet). With the
+  production default `log_tags = [:request_id]` every line starts `[[REDACTED]]`,
+  so lines of one request can't be matched up. `except: ["uuid_v4"]` is not
+  enough: digit patterns still altered 762 of 20,000 UUIDs.
+- **The Railtie ignores `config/initializers/data_redactor.rb`**
+  (`railtie.rb:49-66`), the way the README says to tune it. Both initializers
+  read the options before the app's initializer files run: `logger = false` and
+  `only:` had no effect on Rails 7.0 and 7.2. Options set in
+  `config/application.rb` do work.
+- **Rack `:headers` (on by default) redacts request headers before the app reads
+  them** (`rack.rb:86`, `101-106`). The app received a redacted `Authorization`,
+  `Cookie` and `X-Api-Key`, so authentication fails. The spec asserts this, for
+  the sake of downstream loggers, but the app is downstream too.
+- **Rack corrupts responses.** `aws_secret_access_key` matches long base64 runs:
+  `Set-Cookie` values shaped like a Rails encrypted cookie were altered in 183 of
+  200 tries, and HTML with a CSRF meta tag in 129 of 200. The values were
+  simulated, not taken from a running Rails app.
+- **Rack `wrap_body`** (`rack.rb:129-140`): raises `Encoding::CompatibilityError`
+  on a body mixing non-ASCII UTF-8 and binary chunks, raises `NoMethodError` on a
+  Rack 3 streaming (`call`-only) body, and passes a gzip body through unredacted.
+
+### LLM integrations: secrets sent or logged in clear
+
+- **`redact_response` returns SDK objects untouched** (`claude.rb:86-87`,
+  `openai.rb:81-82`): anything that is not a Hash comes back as it was. The
+  `anthropic` gem returns `Anthropic::Models::Message`, a `BaseModel` (checked in
+  its source), and the class's own example logs that result. Reproduced with a
+  stand-in object.
+- **Common places for secrets are skipped**: Claude `system:` given as an array
+  of blocks, `tool_result` content and `tool_use` input, and OpenAI
+  `tool_calls[].function.arguments`. The docs say only `text` fields are
+  redacted, but nothing warns at run time.
+- **The `ruby_llm` hook rewrites the stored conversation** on `ruby_llm` before
+  2.2.0 (upstream cause, see below), against the docs' "the conversation you keep
+  is untouched".
+
+### Core library
+
+- **`name_pattern` misses accented names under the C locale** (`LANG` and
+  `LC_ALL` unset, or `C`): "José García" stays in clear, and is redacted under a
+  UTF-8 locale. Likely cause, not checked: glibc reads the multibyte bracket
+  expressions byte by byte.
+- **`name_pattern` over-redacts** (`name_pattern.rb:93`, `127`). The match
+  includes the boundary characters, so spaces, commas and line breaks are
+  replaced too ("hello Mario Rossi, bye" → "hello[REDACTED] bye"). Initials
+  ignore case: "Mr. Smith" matches Mario Rossi, and "Amy Stone" redacts the word
+  "as".
+- **A Stripe key with 25 to 39 characters after `sk_live_` leaves a tail** of up
+  to 15 characters (`patterns.c:462` expects exactly 24). From 40 the base64
+  pattern covers it, unless `only:` / `except:` leaves that pattern out. No
+  official fixed key length found.
+- **`scan` returns `:value` and `:name` as ASCII-8BIT** (`scan.c:23-24`), so for
+  non-ASCII text the documented `text.byteslice(start, length) == value` is
+  false. `custom_patterns` does the same (`custom_patterns.c:216-217`), so a
+  custom pattern with a non-ASCII name cannot be used in `only:` / `except:`
+  (`UnknownPatternError`).
+
+### Caused by another gem
+
+- **`ruby_llm` 2.0.0 to 2.1.1 passes stored history into the request payload.**
+  Its hooks may edit that payload in place, but the Anthropic protocol puts
+  `tool_call.arguments` there by reference, so an edit changes the chat's history.
+  Reproduced on 2.0.0.rc2 with a plain hook, without `data_redactor`; the OpenAI
+  protocol was not affected, because it serialises the arguments. The releases
+  were checked in their source: `apply_before_request_hooks` passes the live
+  payload up to 2.1.1 and a deep copy from 2.2.0, so **fixed upstream, nothing to
+  report**. Still ours: we accept `>= 2.0.0.pre`. Either require `>= 2.2.0`, or
+  swap a redacted copy in with `payload.replace(redact_deep(payload, ...))`,
+  which kept the history intact on 2.0.0.rc2.
+
+No bug in Rails turned up. The Railtie failure above is ours: we read our options
+before the app's initializers have run.
+
+### Minor
+
+- `add_pattern(boundary: true)` accepts a group that follows an escaped backslash
+  (`ID\\(abc|def)ZZ`) and then redacts only part of the match.
+- `add_pattern` rejects the valid ERE `a[*?]b` as Ruby-only syntax.
+- `redact_deep!` raises `FrozenError` on a frozen Hash even when it holds nothing
+  to redact. `ruby_llm` tool schemas with frozen arrays did not trigger it.
+- With the Railtie, `TaggedLogging.new(Rails.logger)` raises `TypeError` when the
+  log formatter can't be copied, such as a `Singleton` (TASK-028, for later; since
+  TASK-013 on Rails 7.0 and 7.2, before it on 7.1). Rails alone raises it too.

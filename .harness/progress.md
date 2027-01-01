@@ -83,3 +83,9 @@ Append-only. Newest entry at the bottom. Written by `/harness:handoff` and `/har
 - PR #72 failed on Ruby 3.2 to 4.0, only in spec/loading_spec.rb: Bundler got into the child process through BUNDLER_SETUP. Fixed in f00f14d; the full suite passes on 3.1, 3.2, 3.4 and 4.0.
 - User: push, then merge PR #72 when CI is green, including the cross-compile smoke job, which was skipped so far.
 - Then release 0.18.3 with rs-release, and install and require a published precompiled gem.
+
+## 2027-01-01 — TASK-013 done: Stop the Railtie breaking requests on Rails tagged logging
+- The Railtie adds redaction to the formatter the logger already has instead of replacing it, so requests work on Rails' default tagged logger (e1d7f5d). The lambda change c191119 was undone in e6af241 at the user's choice.
+- Second review: PASS. It also showed that 0.18.3 on Rails 7.1 prints in clear on the `rails server` console and after `TaggedLogging.new(Rails.logger)`; this branch fixes that except for frozen formatters. Docs corrected in e247f30.
+- Open in TODO.md without a task: lambda formatters run without `call`, frozen formatters on Rails 7.1, hand-set `Integrations::Logger` on a tagged logger, request IDs redacted in tags.
+- User: push `fix/013-stop-the-railtie-breaking-requests-on-ra` and open the PR; CI covers Ruby 2.7 and 3.0, which were not run locally. Local main is one commit ahead of GitHub (41c6d92, the TASK-013 to 027 files); the branch contains it.

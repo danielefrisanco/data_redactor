@@ -1,0 +1,22 @@
+id: TASK-016
+title: Stop the Rack middleware corrupting cookies and CSRF tokens
+type: fix
+status: todo
+priority: high
+created: '2026-12-28'
+updated: '2026-12-28'
+branch: null
+depends_on: []
+context: 'Found in the 2026-12-28 Ruby-layer bug search (TODO.md, ''Bugs found 2026-12-28''); reproduced
+  on 0.18.3 with Ruby 3.1 unless said otherwise. With default options the middleware redacts long base64
+  runs in Set-Cookie and in HTML bodies, because the aws_secret_access_key pattern matches them. Set-Cookie
+  values shaped like a Rails encrypted cookie were altered in 183 of 200 tries, HTML with a csrf-token
+  meta tag in 129 of 200. The values were simulated, not taken from a running Rails app. Open design question:
+  which surfaces and patterns the defaults cover. Related: the task on request headers, same file.'
+acceptance_criteria:
+- With default options a Set-Cookie value shaped like a Rails encrypted cookie reaches the client unchanged
+- With default options an HTML page with a CSRF meta tag reaches the client unchanged
+- README and CHANGELOG state anything the defaults no longer redact
+- bundle exec rake passes, and CHANGELOG.md has an entry under [Unreleased]
+plan: []
+notes: []

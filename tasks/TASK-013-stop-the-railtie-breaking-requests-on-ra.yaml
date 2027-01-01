@@ -1,0 +1,52 @@
+id: TASK-013
+title: Stop the Railtie breaking requests on Rails tagged logging
+type: fix
+status: done
+priority: critical
+created: '2026-12-28'
+updated: '2027-01-01'
+branch: fix/013-stop-the-railtie-breaking-requests-on-ra
+depends_on: []
+context: 'Found in the 2026-12-28 Ruby-layer bug search (TODO.md, ''Bugs found 2026-12-28''); reproduced
+  on 0.18.3 with Ruby 3.1 unless said otherwise. Railtie.wrap_logger (lib/data_redactor/railtie.rb:75-89)
+  replaces the formatter of a TaggedLogging logger, Rails'' default, with Integrations::Logger, which
+  has no tagged, push_tags, pop_tags or clear_tags!. A booted app with the Railtie raises NoMethodError
+  on GET: ''tagged'' on Rails 7.0.10, ''push_tags'' on 7.2.4, with or without config.log_tags. The specs
+  use a plain ::Logger and never send a request. Workaround today: config.data_redactor.logger = false
+  in config/application.rb, which turns log redaction off. The Railtie shipped in 0.18.0.'
+acceptance_criteria:
+- With Rails' tagged logger, a GET request returns its response, with and without config.log_tags
+- Rails.logger.tagged('x') { } works, the tag appears in the line, and the line is still redacted
+- A spec boots an app with a tagged logger and sends a request; it fails without the fix
+- bundle exec rake passes, and CHANGELOG.md has an entry under [Unreleased]
+plan: []
+notes:
+- at: 2026-12-28 12:28
+  text: started on fix/013-stop-the-railtie-breaking-requests-on-ra
+- at: 2026-12-28 12:36
+  text: 'Done in e1d7f5d. The Railtie prepends redaction onto the formatter the logger already has, instead
+    of replacing it with a wrapper. Criteria: (1) GET returns 200 with and without log_tags: new specs,
+    plus a repro on the default logger on Rails 7.0.10 and 7.2.4. (2) tagged block: tag appears and the
+    line is redacted: new spec. (3) the request specs failed before the fix with NoMethodError push_tags.
+    (4) bundle exec rake 569 examples, 0 failures; CHANGELOG entry added. Railtie specs also pass on Rails
+    7.0, 7.1, 7.2, 8.0, 8.1. Not run locally: Ruby 2.7 and 3.0, left to CI. The approach was chosen without
+    asking the user; the alternative (a forwarding wrapper) printed tags twice. Two follow-ups with no
+    task are in TODO.md: hand-set Integrations::Logger on a tagged logger, and request IDs redacted in
+    tags.'
+- at: 2026-12-28 12:51
+  text: 'REVIEW: FAIL — c191119 prints in clear on Rails 7.1 with a lambda log_formatter (Rails.logger.formatter,
+    rails server console sink, TaggedLogging.new(Rails.logger)). Reproduced; the earlier commit 5bcef60
+    redacts all three. Proposed: revert c191119 and record the lambda limitation in TODO.md. Waiting for
+    the user''s choice.'
+- at: 2026-12-28 13:01
+  text: 'c191119 undone at the user''s choice; lib and spec are identical to 5bcef60. bundle exec rake
+    569 examples, 0 failures; Railtie specs and leak probe clean on Rails 7.0, 7.1, 7.2. The lambda limit
+    is in TODO.md. Not done: the current diff has not been reviewed again.'
+- at: 2027-01-01 18:46
+  text: 'REVIEW: PASS — all four criteria met, no path prints in clear where main redacted (Rails 7.0.10,
+    7.1.6, 7.2.4). Its two documentation findings are fixed after the review (docs only).'
+- at: 2027-01-01 18:46
+  text: 'done — GET with and without log_tags, a tagged block and redaction are covered by specs that
+    fail on main''s railtie.rb (push_tags / tagged NoMethodError); 569 examples, 0 failures; CHANGELOG
+    entry under [Unreleased]. Not run: Ruby 2.7 and 3.0 (left to CI), a real rails server on 7.1 (its
+    console sink was simulated).'
